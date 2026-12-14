@@ -222,7 +222,7 @@ export function queueSnakeTurn(snake: SnakeEntity, nextDir: Direction): boolean 
   if (nextDir === lastPlannedDir || OPPOSITE_DIR[lastPlannedDir] === nextDir) {
     return false;
   }
-  if (snake.inputQueue.length >= 2) {
+  if (snake.inputQueue.length >= 3) {
     return false;
   }
   snake.inputQueue.push(nextDir);

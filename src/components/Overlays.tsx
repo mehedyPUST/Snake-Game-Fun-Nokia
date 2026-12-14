@@ -13,6 +13,7 @@ import {
   SpeedPreset,
   WallMode,
 } from '../types/game';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface OverlaysProps {
   gameState: GameState;
@@ -349,11 +350,14 @@ export const Overlays: React.FC<OverlaysProps> = ({
           </div>
 
           {/* Primary CTA */}
-          <div className="mt-4 flex items-center justify-end">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
+            <div>
+              <PWAInstallButton variant="menu" />
+            </div>
             <button
               type="button"
               onClick={onStartGame}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ml-auto"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>Start Match</span>

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { WifiOff } from 'lucide-react';
+import { useOnlineStatus } from './hooks/usePWAInstall';
 import { ArcadeCanvas } from './components/ArcadeCanvas';
 import { Overlays } from './components/Overlays';
 import { TopHudBar } from './components/TopHudBar';
@@ -34,6 +36,7 @@ import {
 
 export default function App() {
   const initialPrefs = useRef(loadPrefs());
+  const isOnline = useOnlineStatus();
 
   const [settings, setSettings] = useState<GameSettings>(initialPrefs.current.settings);
   const [muted, setMuted] = useState<boolean>(initialPrefs.current.muted);
@@ -495,6 +498,13 @@ export default function App() {
           onSaveInitials={handleSaveInitials}
         />
       </main>
+
+      {!isOnline && (
+        <div className="fixed bottom-3 left-3 z-40 flex items-center gap-2 rounded-lg bg-[#111622]/95 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-amber-300 shadow-lg">
+          <WifiOff className="w-3.5 h-3.5 shrink-0" />
+          <span>Offline Mode · Ready to Play</span>
+        </div>
+      )}
     </div>
   );
 }

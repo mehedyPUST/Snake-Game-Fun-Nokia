@@ -1,6 +1,7 @@
 import React from 'react';
 import { Maximize, Minimize, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { GameSettings, GameState } from '../types/game';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopHudBarProps {
   gameState: GameState;
@@ -152,6 +153,10 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
 
       {/* Zone 3: Compact Utility & Match Controls */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {!inActiveMatch && (
+          <PWAInstallButton variant="header" isNokiaClassic={isNokiaClassic} />
+        )}
+
         {!inActiveMatch && (
           <button
             type="button"
