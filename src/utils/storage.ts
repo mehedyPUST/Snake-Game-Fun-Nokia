@@ -1,0 +1,123 @@
+import { DuelStats, GameSettings, HighScoreEntry } from '../types/game';
+
+const HIGH_SCORES_KEY = 'viper_grid_high_scores_v1';
+const PREFS_KEY = 'viper_grid_prefs_v1';
+const DUEL_STATS_KEY = 'viper_grid_duel_stats_v1';
+
+export interface UserPrefs {
+  muted: boolean;
+  crtEnabled: boolean;
+  settings: GameSettings;
+}
+
+const DEFAULT_HIGH_SCORES: HighScoreEntry[] = [
+  { id: 'def-1', initials: 'ACE', score: 240, speed: 'ARCADE', walls: 'SOLID', date: '2026-01-15' },
+  { id: 'def-2', initials: 'VIP', score: 180, speed: 'ARCADE', walls: 'SOLID', date: '2026-01-12' },
+  { id: 'def-3', initials: 'NEO', score: 140, speed: 'TURBO', walls: 'WRAP', date: '2026-01-10' },
+  { id: 'def-4', initials: 'PIX', score: 100, speed: 'CHILL', walls: 'SOLID', date: '2026-01-08' },
+  { id: 'def-5', initials: 'ARC', score: 70, speed: 'CHILL', walls: 'WRAP', date: '2026-01-04' },
+];
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  mode: '2P',
+  speed: 'ARCADE',
+  walls: 'SOLID',
+  map: 'OPEN',
+  matchTarget: 3,
+};
+
+export function loadHighScores(): HighScoreEntry[] {
+  try {
+    const raw = localStorage.getItem(HIGH_SCORES_KEY);
+    if (!raw) return DEFAULT_HIGH_SCORES;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_HIGH_SCORES;
+    return parsed.slice(0, 5);
+  } catch {
+    return DEFAULT_HIGH_SCORES;
+  }
+}
+
+export function saveHighScore(entry: Omit<HighScoreEntry, 'id' | 'date'>): HighScoreEntry[] {
+  const existing = loadHighScores();
+  const next: HighScoreEntry = {
+    ...entry,
+    initials: entry.initials.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) || 'PLY',
+    id: `hs-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    date: new Date().toISOString().slice(0, 10),
+  };
+  const updated = [...existing, next]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5);
+  try {
+    localStorage.setItem(HIGH_SCORES_KEY, JSON.stringify(updated));
+  } catch {
+    // Ignore quota errors
+  }
+  return updated;
+}
+
+export function qualifiesForHighScore(score: number, scores: HighScoreEntry[]): boolean {
+  if (score <= 0) return false;
+  if (scores.length < 5) return true;
+  return score > scores[scores.length - 1].score;
+}
+
+export function loadPrefs(): UserPrefs {
+  try {
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) {
+      return {
+        muted: false,
+        crtEnabled: true,
+        settings: DEFAULT_SETTINGS,
+      };
+    }
+    const parsed = JSON.parse(raw);
+    return {
+      muted: Boolean(parsed.muted),
+      crtEnabled: parsed.crtEnabled !== undefined ? Boolean(parsed.crtEnabled) : true,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        ...(parsed.settings || {}),
+      },
+    };
+  } catch {
+    return {
+      muted: false,
+      crtEnabled: true,
+      settings: DEFAULT_SETTINGS,
+    };
+  }
+}
+
+export function savePrefs(prefs: UserPrefs): void {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadDuelStats(): DuelStats {
+  try {
+    const raw = localStorage.getItem(DUEL_STATS_KEY);
+    if (!raw) return { p1MatchWins: 0, p2MatchWins: 0, draws: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      p1MatchWins: Number(parsed.p1MatchWins) || 0,
+      p2MatchWins: Number(parsed.p2MatchWins) || 0,
+      draws: Number(parsed.draws) || 0,
+    };
+  } catch {
+    return { p1MatchWins: 0, p2MatchWins: 0, draws: 0 };
+  }
+}
+
+export function saveDuelStats(stats: DuelStats): void {
+  try {
+    localStorage.setItem(DUEL_STATS_KEY, JSON.stringify(stats));
+  } catch {
+    // Ignore storage errors
+  }
+}

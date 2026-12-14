@@ -1,0 +1,6 @@
+{
+  "name": "Viper Grid — Retro Arcade Snake",
+  "description": "A retro arcade browser snake game featuring crisp pixel graphics, chiptune Web Audio FX, and 2-player local multiplayer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
