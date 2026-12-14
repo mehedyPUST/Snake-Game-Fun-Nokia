@@ -19,11 +19,12 @@ const DEFAULT_HIGH_SCORES: HighScoreEntry[] = [
 ];
 
 export const DEFAULT_SETTINGS: GameSettings = {
-  mode: '2P',
+  mode: '1P',
   speed: 'ARCADE',
   walls: 'SOLID',
   map: 'OPEN',
   matchTarget: 3,
+  theme: 'NOKIA_CLASSIC',
 };
 
 export function loadHighScores(): HighScoreEntry[] {

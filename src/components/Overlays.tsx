@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, Play, RotateCcw, Trophy, User, Users } from 'lucide-react';
 import {
   ArenaMap,
+  DisplayTheme,
   DuelStats,
   GameMode,
   GameSettings,
@@ -68,7 +69,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (showLeaderboard) {
     return (
-      <div className="absolute inset-0 bg-[#080A0F]/88 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 z-20">
+      <div className="absolute inset-0 bg-[#080A0F]/82 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 z-20">
         <div className="w-full max-w-md bg-[#111622] border border-white/[0.1] rounded-xl p-5 sm:p-6 shadow-2xl">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
@@ -124,11 +125,11 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (gameState === 'COUNTDOWN') {
     return (
-      <div className="absolute inset-0 bg-[#080A0F]/45 flex flex-col items-center justify-center p-4 z-10 pointer-events-none">
-        <div className="font-display text-6xl sm:text-7xl font-extrabold text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]">
+      <div className="absolute inset-0 bg-black/25 flex flex-col items-center justify-center p-4 z-10 pointer-events-none">
+        <div className="font-display text-6xl sm:text-8xl font-extrabold text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.8)]">
           {countdownValue > 0 ? countdownValue : 'GO'}
         </div>
-        <p className="mt-3 text-xs sm:text-sm font-medium text-slate-200 bg-[#0B0E16]/85 backdrop-blur-sm px-3.5 py-1.5 rounded-lg border border-white/[0.08]">
+        <p className="mt-3 text-xs sm:text-sm font-medium text-white bg-[#0B0E16]/85 backdrop-blur-sm px-4 py-1.5 rounded-lg border border-white/[0.12]">
           {settings.mode === '2P'
             ? 'Swipe Left / Right Half or Use W A S D & Arrows'
             : 'Swipe Anywhere or Use Arrow Keys / W A S D'}
@@ -139,20 +140,20 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (gameState === 'TITLE_MENU') {
     return (
-      <div className="absolute inset-0 bg-[#080A0F]/82 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 z-10 overflow-y-auto">
-        <div className="w-full max-w-xl bg-[#111622]/95 border border-white/[0.09] rounded-xl p-4 sm:p-6 my-auto shadow-2xl">
-          <div className="pb-4 border-b border-white/[0.07]">
+      <div className="absolute inset-0 bg-black/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 z-10 overflow-y-auto">
+        <div className="w-full max-w-xl bg-[#111622]/95 border border-white/[0.12] rounded-xl p-4 sm:p-6 my-auto shadow-2xl">
+          <div className="pb-3.5 border-b border-white/[0.08]">
             <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
               Viper Grid
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1">
-              Smooth articulated serpent physics with swipe steering and local multiplayer duels.
+              Full-screen Nokia color display edition with realistic serpent physics and swipe controls.
             </p>
           </div>
 
           {/* Mode Selector */}
           <div className="mt-4">
-            <div className="text-xs font-medium text-slate-400 mb-2">Game Mode</div>
+            <div className="text-xs font-medium text-slate-400 mb-1.5">Game Mode</div>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
@@ -180,8 +181,36 @@ export const Overlays: React.FC<OverlaysProps> = ({
             </div>
           </div>
 
+          {/* Display Theme */}
+          <div className="mt-3.5">
+            <div className="text-xs font-medium text-slate-400 mb-1.5">Color Display</div>
+            <div className="grid grid-cols-3 gap-1.5 bg-[#090C13] p-1 border border-white/[0.07] rounded-lg">
+              {(
+                [
+                  { id: 'NOKIA_CLASSIC', label: 'Nokia Color', swatch: 'bg-[#9AC03D]' },
+                  { id: 'NOKIA_SAPPHIRE', label: 'Nokia TFT', swatch: 'bg-[#173A66]' },
+                  { id: 'OBSIDIAN', label: 'Obsidian', swatch: 'bg-[#141A29]' },
+                ] as { id: DisplayTheme; label: string; swatch: string }[]
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onChangeSettings({ theme: item.id })}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    settings.theme === item.id
+                      ? 'bg-white/[0.14] text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <span className={`w-2.5 h-2.5 rounded-xs border border-white/25 ${item.swatch}`} aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Arena Options Grid */}
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Speed */}
             <div>
               <div className="text-xs font-medium text-slate-400 mb-1.5">Speed</div>
@@ -305,10 +334,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
             {settings.mode === '2P' ? (
               <>
                 <span>
-                  <span className="text-amber-300 font-semibold">P1</span> Swipe Left or W A S D
+                  <span className="text-blue-400 font-semibold">P1</span> Swipe Left or W A S D
                 </span>
                 <span>
-                  <span className="text-emerald-300 font-semibold">P2</span> Swipe Right or Arrows
+                  <span className="text-rose-400 font-semibold">P2</span> Swipe Right or Arrows
                 </span>
               </>
             ) : (
@@ -337,8 +366,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (gameState === 'PAUSED') {
     return (
-      <div className="absolute inset-0 bg-[#080A0F]/78 backdrop-blur-md flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-xs bg-[#111622] border border-white/[0.09] rounded-xl p-5 text-center shadow-2xl">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-10">
+        <div className="w-full max-w-xs bg-[#111622] border border-white/[0.1] rounded-xl p-5 text-center shadow-2xl">
           <h2 className="font-display text-xl font-bold text-white">Game Paused</h2>
           <p className="text-xs text-slate-400 mt-1">Press Space or P to resume</p>
           <div className="mt-5 flex flex-col gap-2">
@@ -384,8 +413,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
         : 'text-slate-200';
 
     return (
-      <div className="absolute inset-0 bg-[#080A0F]/80 backdrop-blur-md flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-sm bg-[#111622] border border-white/[0.09] rounded-xl p-5 text-center shadow-2xl">
+      <div className="absolute inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 z-10">
+        <div className="w-full max-w-sm bg-[#111622] border border-white/[0.1] rounded-xl p-5 text-center shadow-2xl">
           <h2 className={`font-display text-xl font-bold ${accent}`}>{headline}</h2>
           <p className="text-xs text-slate-300 mt-1.5">{roundOutcome.reason}</p>
 
@@ -414,8 +443,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
   if (gameState === 'GAME_OVER') {
     if (settings.mode === '1P') {
       return (
-        <div className="absolute inset-0 bg-[#080A0F]/84 backdrop-blur-md flex items-center justify-center p-4 z-10">
-          <div className="w-full max-w-sm bg-[#111622] border border-white/[0.09] rounded-xl p-5 text-center shadow-2xl">
+        <div className="absolute inset-0 bg-black/68 backdrop-blur-sm flex items-center justify-center p-4 z-10">
+          <div className="w-full max-w-sm bg-[#111622] border border-white/[0.1] rounded-xl p-5 text-center shadow-2xl">
             <h2 className="font-display text-2xl font-bold text-rose-400">Run Ended</h2>
             <p className="text-xs text-slate-400 mt-1">{roundOutcome.reason}</p>
 
@@ -517,8 +546,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
         : 'text-white';
 
     return (
-      <div className="absolute inset-0 bg-[#080A0F]/84 backdrop-blur-md flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-sm bg-[#111622] border border-white/[0.09] rounded-xl p-5 text-center shadow-2xl">
+      <div className="absolute inset-0 bg-black/68 backdrop-blur-sm flex items-center justify-center p-4 z-10">
+        <div className="w-full max-w-sm bg-[#111622] border border-white/[0.1] rounded-xl p-5 text-center shadow-2xl">
           <h2 className={`font-display text-xl sm:text-2xl font-bold ${championColor}`}>
             {championText}
           </h2>

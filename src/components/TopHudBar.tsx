@@ -1,0 +1,219 @@
+import React from 'react';
+import { Maximize, Minimize, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { GameSettings, GameState } from '../types/game';
+
+interface TopHudBarProps {
+  gameState: GameState;
+  settings: GameSettings;
+  p1Score: number;
+  p1Length: number;
+  p2Score: number;
+  p2Length: number;
+  p1RoundWins: number;
+  p2RoundWins: number;
+  currentRound: number;
+  level: number;
+  bestScore: number;
+  muted: boolean;
+  isFullscreen: boolean;
+  onToggleMute: () => void;
+  onToggleFullscreen: () => void;
+  onTogglePause: () => void;
+  onOpenMenu: () => void;
+  onOpenLeaderboard: () => void;
+}
+
+export const TopHudBar: React.FC<TopHudBarProps> = ({
+  gameState,
+  settings,
+  p1Score,
+  p1Length,
+  p2Score,
+  p1RoundWins,
+  p2RoundWins,
+  currentRound,
+  level,
+  bestScore,
+  muted,
+  isFullscreen,
+  onToggleMute,
+  onToggleFullscreen,
+  onTogglePause,
+  onOpenMenu,
+  onOpenLeaderboard,
+}) => {
+  const inActiveMatch = gameState === 'PLAYING' || gameState === 'PAUSED';
+  const isNokiaClassic = settings.theme === 'NOKIA_CLASSIC';
+
+  const barBg = isNokiaClassic
+    ? 'bg-[#172808] border-[#2C4711] text-[#E6F4C7]'
+    : 'bg-[#0B0E16] border-white/[0.08] text-slate-100';
+
+  const btnBase = isNokiaClassic
+    ? 'bg-[#233B0E] hover:bg-[#2E4D13] border-[#3B5E1A] text-[#DCF0B4]'
+    : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.09] text-slate-200';
+
+  return (
+    <header className={`w-full h-12 shrink-0 border-b px-3 sm:px-5 flex items-center justify-between gap-3 ${barBg}`}>
+      {/* Zone 1: Brand Title */}
+      <button
+        type="button"
+        onClick={onOpenMenu}
+        className="font-display text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
+      >
+        Viper Grid
+      </button>
+
+      {/* Zone 2: Live Compact Telemetry (1P or 2P) */}
+      {settings.mode === '1P' ? (
+        <div className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm min-w-0">
+          <div className="flex items-baseline gap-2">
+            <span className="opacity-70 text-xs hidden sm:inline">Score</span>
+            <span className="font-display font-bold text-base sm:text-lg tabular-nums">
+              {p1Score}
+            </span>
+          </div>
+          <span className="opacity-30 hidden sm:inline" aria-hidden="true">·</span>
+          <span className="font-mono text-xs opacity-80 tabular-nums hidden sm:inline">
+            Len {p1Length}
+          </span>
+          <span className="opacity-30 hidden md:inline" aria-hidden="true">·</span>
+          <span className="font-mono text-xs opacity-80 tabular-nums hidden md:inline">
+            Lv {level}
+          </span>
+          <span className="opacity-30" aria-hidden="true">·</span>
+          <span className="font-mono text-xs font-semibold tabular-nums text-amber-300">
+            Best {bestScore}
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2.5 sm:gap-5 min-w-0">
+          {/* P1 */}
+          <div className="flex items-center gap-2">
+            <span
+              className={`w-2.5 h-2.5 rounded-xs shrink-0 ${
+                isNokiaClassic ? 'bg-blue-500' : 'bg-amber-400'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="text-xs font-semibold hidden sm:inline">P1</span>
+            <span className="font-display font-bold text-sm sm:text-base tabular-nums">
+              {p1Score}
+            </span>
+            <div className="flex items-center gap-0.5" aria-label={`P1 wins ${p1RoundWins}`}>
+              {Array.from({ length: settings.matchTarget }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className={`w-2 h-2 rounded-[1px] ${
+                    idx < p1RoundWins
+                      ? isNokiaClassic
+                        ? 'bg-blue-400'
+                        : 'bg-amber-400'
+                      : 'bg-white/15'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <span className="text-[11px] font-mono opacity-75 whitespace-nowrap tabular-nums">
+            R{currentRound}
+          </span>
+
+          {/* P2 */}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-0.5" aria-label={`P2 wins ${p2RoundWins}`}>
+              {Array.from({ length: settings.matchTarget }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className={`w-2 h-2 rounded-[1px] ${
+                    idx < p2RoundWins
+                      ? isNokiaClassic
+                        ? 'bg-red-400'
+                        : 'bg-emerald-400'
+                      : 'bg-white/15'
+                  }`}
+                />
+              ))}
+            </div>
+            <span className="font-display font-bold text-sm sm:text-base tabular-nums">
+              {p2Score}
+            </span>
+            <span className="text-xs font-semibold hidden sm:inline">P2</span>
+            <span
+              className={`w-2.5 h-2.5 rounded-xs shrink-0 ${
+                isNokiaClassic ? 'bg-red-500' : 'bg-emerald-400'
+              }`}
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Zone 3: Compact Utility & Match Controls */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {!inActiveMatch && (
+          <button
+            type="button"
+            onClick={onOpenLeaderboard}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase}`}
+            title="Leaderboard"
+          >
+            <Trophy className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden md:inline">Scores</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onToggleMute}
+          aria-pressed={!muted}
+          className={`inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase}`}
+          title={muted ? 'Unmute Sound' : 'Mute Sound'}
+        >
+          {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleFullscreen}
+          className={`hidden sm:inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase}`}
+          title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+        >
+          {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
+        </button>
+
+        {inActiveMatch && (
+          <>
+            <button
+              type="button"
+              onClick={onTogglePause}
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-[#0B0E16] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {gameState === 'PAUSED' ? (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span className="hidden sm:inline">Resume</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="w-3.5 h-3.5 fill-current" />
+                  <span className="hidden sm:inline">Pause</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenMenu}
+              className={`inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase}`}
+              title="Main Menu"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          </>
+        )}
+      </div>
+    </header>
+  );
+};

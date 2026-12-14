@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArcadeCanvas } from './components/ArcadeCanvas';
-import { HeaderBar } from './components/HeaderBar';
 import { Overlays } from './components/Overlays';
-import { ScoreHud } from './components/ScoreHud';
+import { TopHudBar } from './components/TopHudBar';
 import {
+  computeResponsiveGrid,
   createInitialWorld,
+  DEFAULT_GRID,
   getLevelNumber,
   getTickIntervalMs,
   queueSnakeTurn,
@@ -17,6 +18,7 @@ import {
   EngineWorld,
   GameSettings,
   GameState,
+  GridSize,
   HighScoreEntry,
 } from './types/game';
 import { soundFX } from './utils/sound';
@@ -37,6 +39,7 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(initialPrefs.current.muted);
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [countdownValue, setCountdownValue] = useState<number>(3);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
   const [highScores, setHighScores] = useState<HighScoreEntry[]>(() => loadHighScores());
   const [duelStats, setDuelStats] = useState<DuelStats>(() => loadDuelStats());
@@ -54,7 +57,10 @@ export default function App() {
   const [level, setLevel] = useState<number>(1);
   const [frameTrigger, setFrameTrigger] = useState<number>(0);
 
-  const worldRef = useRef<EngineWorld>(createInitialWorld(initialPrefs.current.settings));
+  const gridSizeRef = useRef<GridSize>(DEFAULT_GRID);
+  const worldRef = useRef<EngineWorld>(
+    createInitialWorld(initialPrefs.current.settings, DEFAULT_GRID)
+  );
   const tickProgressRef = useRef<number>(1);
   const settingsRef = useRef<GameSettings>(settings);
   const gameStateRef = useRef<GameState>(gameState);
@@ -79,6 +85,14 @@ export default function App() {
     duelStatsRef.current = duelStats;
   }, [duelStats]);
 
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
   const syncHudFromWorld = useCallback(() => {
     const w = worldRef.current;
     const s1 = w.snakes[0];
@@ -94,6 +108,25 @@ export default function App() {
     setFrameTrigger((n) => n + 1);
   }, []);
 
+  const handleContainerResize = useCallback(
+    (width: number, height: number) => {
+      const nextGrid = computeResponsiveGrid(width, height);
+      const changed =
+        nextGrid.cols !== gridSizeRef.current.cols ||
+        nextGrid.rows !== gridSizeRef.current.rows;
+      gridSizeRef.current = nextGrid;
+
+      if (changed && gameStateRef.current === 'TITLE_MENU') {
+        worldRef.current = createInitialWorld(settingsRef.current, nextGrid);
+        tickProgressRef.current = 1;
+        syncHudFromWorld();
+      } else {
+        setFrameTrigger((n) => n + 1);
+      }
+    },
+    [syncHudFromWorld]
+  );
+
   const beginRound = useCallback(
     (activeSettings: GameSettings, resetMatch: boolean) => {
       if (resetMatch) {
@@ -108,7 +141,7 @@ export default function App() {
       setScoreSaved(false);
       setShowLeaderboard(false);
 
-      worldRef.current = createInitialWorld(activeSettings);
+      worldRef.current = createInitialWorld(activeSettings, gridSizeRef.current);
       tickProgressRef.current = 1;
       syncHudFromWorld();
       setCountdownValue(3);
@@ -118,7 +151,6 @@ export default function App() {
     [syncHudFromWorld]
   );
 
-  // Countdown sequence: 3 -> 2 -> 1 -> PLAYING
   useEffect(() => {
     if (gameState !== 'COUNTDOWN') return;
 
@@ -138,7 +170,6 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [gameState, countdownValue]);
 
-  // Main fixed-timestep simulation + smooth 60fps interpolation loop
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -254,7 +285,7 @@ export default function App() {
       setSettings((prev) => {
         const next = { ...prev, ...patch };
         if (gameStateRef.current === 'TITLE_MENU') {
-          worldRef.current = createInitialWorld(next);
+          worldRef.current = createInitialWorld(next, gridSizeRef.current);
           tickProgressRef.current = 1;
           syncHudFromWorld();
         }
@@ -274,10 +305,18 @@ export default function App() {
     }
   }, []);
 
+  const handleToggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }, []);
+
   const handleOpenMenu = useCallback(() => {
     soundFX.playMenuClick();
     setShowLeaderboard(false);
-    worldRef.current = createInitialWorld(settingsRef.current);
+    worldRef.current = createInitialWorld(settingsRef.current, gridSizeRef.current);
     tickProgressRef.current = 1;
     p1WinsRef.current = 0;
     p2WinsRef.current = 0;
@@ -385,11 +424,23 @@ export default function App() {
   const qualifies = settings.mode === '1P' && qualifiesForHighScore(p1Score, highScores);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#080A0F] text-[#F3F4F6]">
-      <HeaderBar
+    <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#080A0F] text-[#F3F4F6]">
+      <TopHudBar
         gameState={gameState}
+        settings={settings}
+        p1Score={p1Score}
+        p1Length={p1Length}
+        p2Score={p2Score}
+        p2Length={p2Length}
+        p1RoundWins={p1RoundWins}
+        p2RoundWins={p2RoundWins}
+        currentRound={currentRound}
+        level={level}
+        bestScore={bestScore}
         muted={muted}
+        isFullscreen={isFullscreen}
         onToggleMute={() => setMuted((m) => !m)}
+        onToggleFullscreen={handleToggleFullscreen}
         onTogglePause={handleTogglePause}
         onOpenMenu={handleOpenMenu}
         onOpenLeaderboard={() => {
@@ -398,78 +449,51 @@ export default function App() {
         }}
       />
 
-      <main className="flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-3 sm:py-4">
-        <div className="w-full max-w-[min(58rem,calc((100dvh-11.5rem)*1.4))] min-w-[290px] flex flex-col">
-          <ScoreHud
-            settings={settings}
-            p1Score={p1Score}
-            p1Length={p1Length}
-            p2Score={p2Score}
-            p2Length={p2Length}
-            p1RoundWins={p1RoundWins}
-            p2RoundWins={p2RoundWins}
-            currentRound={currentRound}
-            level={level}
-            bestScore={bestScore}
-          />
+      <main className="relative flex-1 w-full h-full overflow-hidden">
+        <ArcadeCanvas
+          worldRef={worldRef}
+          tickProgressRef={tickProgressRef}
+          settings={settings}
+          gameState={gameState}
+          frameTrigger={frameTrigger}
+          onSwipeTurn={handlePlayerTurn}
+          onContainerResize={handleContainerResize}
+        />
 
-          <div className="relative w-full bg-[#0F131D] p-1.5 sm:p-2 border-x border-b border-white/[0.08] rounded-b-xl shadow-[0_24px_60px_rgba(0,0,0,0.7)]">
-            <div className="relative w-full rounded-lg border border-white/[0.06] bg-[#080A0F] overflow-hidden">
-              <ArcadeCanvas
-                worldRef={worldRef}
-                tickProgressRef={tickProgressRef}
-                settings={settings}
-                gameState={gameState}
-                frameTrigger={frameTrigger}
-                onSwipeTurn={handlePlayerTurn}
-              />
-
-              <Overlays
-                gameState={gameState}
-                settings={settings}
-                countdownValue={countdownValue}
-                roundOutcome={worldRef.current.roundOutcome}
-                p1Score={p1Score}
-                p1Length={p1Length}
-                p1Apples={p1Apples}
-                p2Score={p2Score}
-                p1RoundWins={p1RoundWins}
-                p2RoundWins={p2RoundWins}
-                highScores={highScores}
-                duelStats={duelStats}
-                showLeaderboard={showLeaderboard}
-                qualifiesHighScore={qualifies}
-                scoreSaved={scoreSaved}
-                onCloseLeaderboard={() => setShowLeaderboard(false)}
-                onChangeSettings={handleChangeSettings}
-                onStartGame={() => {
-                  soundFX.playMenuClick();
-                  beginRound(settings, true);
-                }}
-                onNextRound={() => {
-                  soundFX.playMenuClick();
-                  beginRound(settings, false);
-                }}
-                onResume={handleTogglePause}
-                onRestart={() => {
-                  soundFX.playMenuClick();
-                  beginRound(settings, true);
-                }}
-                onMainMenu={handleOpenMenu}
-                onSaveInitials={handleSaveInitials}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-2.5 text-xs text-slate-400">
-            <span>
-              {settings.mode === '2P'
-                ? 'P1: Swipe Left or W A S D · P2: Swipe Right or Arrow Keys'
-                : 'Swipe screen, drag mouse, or use Arrow / W A S D keys'}
-            </span>
-            <span className="font-mono hidden sm:inline">Space / P: Pause</span>
-          </div>
-        </div>
+        <Overlays
+          gameState={gameState}
+          settings={settings}
+          countdownValue={countdownValue}
+          roundOutcome={worldRef.current.roundOutcome}
+          p1Score={p1Score}
+          p1Length={p1Length}
+          p1Apples={p1Apples}
+          p2Score={p2Score}
+          p1RoundWins={p1RoundWins}
+          p2RoundWins={p2RoundWins}
+          highScores={highScores}
+          duelStats={duelStats}
+          showLeaderboard={showLeaderboard}
+          qualifiesHighScore={qualifies}
+          scoreSaved={scoreSaved}
+          onCloseLeaderboard={() => setShowLeaderboard(false)}
+          onChangeSettings={handleChangeSettings}
+          onStartGame={() => {
+            soundFX.playMenuClick();
+            beginRound(settings, true);
+          }}
+          onNextRound={() => {
+            soundFX.playMenuClick();
+            beginRound(settings, false);
+          }}
+          onResume={handleTogglePause}
+          onRestart={() => {
+            soundFX.playMenuClick();
+            beginRound(settings, true);
+          }}
+          onMainMenu={handleOpenMenu}
+          onSaveInitials={handleSaveInitials}
+        />
       </main>
     </div>
   );

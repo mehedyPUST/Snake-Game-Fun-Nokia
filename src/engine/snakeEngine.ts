@@ -4,6 +4,7 @@ import {
   EngineWorld,
   FoodItem,
   GameSettings,
+  GridSize,
   Particle,
   Point,
   ScorePopup,
@@ -11,8 +12,7 @@ import {
   SpeedPreset,
 } from '../types/game';
 
-export const GRID_COLS = 28;
-export const GRID_ROWS = 20;
+export const DEFAULT_GRID: GridSize = { cols: 32, rows: 20 };
 
 const OPPOSITE_DIR: Record<Direction, Direction> = {
   UP: 'DOWN',
@@ -28,42 +28,58 @@ const DIR_DELTA: Record<Direction, Point> = {
   RIGHT: { x: 1, y: 0 },
 };
 
+export function computeResponsiveGrid(width: number, height: number): GridSize {
+  if (width <= 0 || height <= 0) return DEFAULT_GRID;
+  const targetCell = width < 640 ? 24 : 32;
+  const cols = Math.max(16, Math.min(54, Math.floor(width / targetCell)));
+  const rows = Math.max(12, Math.min(36, Math.floor(height / targetCell)));
+  return { cols, rows };
+}
+
 export function getTickIntervalMs(speed: SpeedPreset, totalApplesEaten: number): number {
   const base = speed === 'CHILL' ? 128 : speed === 'ARCADE' ? 96 : 68;
   const minMs = speed === 'CHILL' ? 78 : speed === 'ARCADE' ? 56 : 44;
-  // Gentle progressive speed-up every apple eaten
-  return Math.max(minMs, base - Math.floor(totalApplesEaten * 1.15));
+  return Math.max(minMs, base - Math.floor(totalApplesEaten * 1.1));
 }
 
 export function getLevelNumber(totalApplesEaten: number): number {
   return 1 + Math.floor(totalApplesEaten / 5);
 }
 
-export function buildObstacles(map: ArenaMap): Point[] {
+export function buildObstacles(map: ArenaMap, cols: number, rows: number): Point[] {
   if (map === 'OPEN') return [];
-  // 4 symmetric 2x2 arcade pillars well clear of center spawn lanes (rows 9-11)
-  return [
-    // Top-left pillar
-    { x: 6, y: 4 },
-    { x: 7, y: 4 },
-    { x: 6, y: 5 },
-    { x: 7, y: 5 },
-    // Top-right pillar
-    { x: 20, y: 4 },
-    { x: 21, y: 4 },
-    { x: 20, y: 5 },
-    { x: 21, y: 5 },
-    // Bottom-left pillar
-    { x: 6, y: 14 },
-    { x: 7, y: 14 },
-    { x: 6, y: 15 },
-    { x: 7, y: 15 },
-    // Bottom-right pillar
-    { x: 20, y: 14 },
-    { x: 21, y: 14 },
-    { x: 20, y: 15 },
-    { x: 21, y: 15 },
+
+  // Place 4 symmetric 2x2 stone pillars well clear of the horizontal center spawn row
+  const leftX = Math.max(3, Math.floor(cols * 0.22));
+  const rightX = Math.min(cols - 5, Math.ceil(cols * 0.78) - 2);
+  const topY = Math.max(3, Math.floor(rows * 0.22));
+  const bottomY = Math.min(rows - 5, Math.ceil(rows * 0.78) - 2);
+  const midY = Math.floor(rows / 2);
+
+  const candidates = [
+    { x: leftX, y: topY },
+    { x: leftX + 1, y: topY },
+    { x: leftX, y: topY + 1 },
+    { x: leftX + 1, y: topY + 1 },
+
+    { x: rightX, y: topY },
+    { x: rightX + 1, y: topY },
+    { x: rightX, y: topY + 1 },
+    { x: rightX + 1, y: topY + 1 },
+
+    { x: leftX, y: bottomY },
+    { x: leftX + 1, y: bottomY },
+    { x: leftX, y: bottomY + 1 },
+    { x: leftX + 1, y: bottomY + 1 },
+
+    { x: rightX, y: bottomY },
+    { x: rightX + 1, y: bottomY },
+    { x: rightX, y: bottomY + 1 },
+    { x: rightX + 1, y: bottomY + 1 },
   ];
+
+  // Ensure no pillar ever touches the spawn lane
+  return candidates.filter((p) => Math.abs(p.y - midY) > 1);
 }
 
 function samePoint(a: Point, b: Point): boolean {
@@ -98,85 +114,81 @@ function findFreeCell(
   return free[Math.floor(Math.random() * free.length)];
 }
 
-export function createInitialWorld(settings: GameSettings): EngineWorld {
-  const obstacles = buildObstacles(settings.map);
+export function createInitialWorld(
+  settings: GameSettings,
+  gridSize: GridSize = DEFAULT_GRID
+): EngineWorld {
+  const { cols, rows } = gridSize;
+  const obstacles = buildObstacles(settings.map, cols, rows);
+  const midY = Math.floor(rows / 2);
+
+  const p1HeadX = settings.mode === '1P' ? Math.max(5, Math.floor(cols * 0.3)) : Math.max(4, Math.floor(cols * 0.22));
+  const p2HeadX = Math.min(cols - 5, Math.floor(cols * 0.78));
+
+  const p1Body: Point[] = [
+    { x: p1HeadX, y: midY },
+    { x: p1HeadX - 1, y: midY },
+    { x: p1HeadX - 2, y: midY },
+    { x: p1HeadX - 3, y: midY },
+  ];
+
+  const p2Body: Point[] = [
+    { x: p2HeadX, y: midY },
+    { x: p2HeadX + 1, y: midY },
+    { x: p2HeadX + 2, y: midY },
+    { x: p2HeadX + 3, y: midY },
+  ];
+
   const snakes: SnakeEntity[] =
     settings.mode === '1P'
       ? [
           {
             id: 1,
             name: 'Player 1',
-            body: [
-              { x: 8, y: 10 },
-              { x: 7, y: 10 },
-              { x: 6, y: 10 },
-              { x: 5, y: 10 },
-            ],
-            prevBody: [
-              { x: 8, y: 10 },
-              { x: 7, y: 10 },
-              { x: 6, y: 10 },
-              { x: 5, y: 10 },
-            ],
+            body: p1Body,
+            prevBody: p1Body.map((p) => ({ ...p })),
             direction: 'RIGHT',
             inputQueue: [],
             growPending: 0,
             score: 0,
             applesEaten: 0,
             alive: true,
+            eatPulses: [],
           },
         ]
       : [
           {
             id: 1,
             name: 'Player 1',
-            body: [
-              { x: 5, y: 10 },
-              { x: 4, y: 10 },
-              { x: 3, y: 10 },
-              { x: 2, y: 10 },
-            ],
-            prevBody: [
-              { x: 5, y: 10 },
-              { x: 4, y: 10 },
-              { x: 3, y: 10 },
-              { x: 2, y: 10 },
-            ],
+            body: p1Body,
+            prevBody: p1Body.map((p) => ({ ...p })),
             direction: 'RIGHT',
             inputQueue: [],
             growPending: 0,
             score: 0,
             applesEaten: 0,
             alive: true,
+            eatPulses: [],
           },
           {
             id: 2,
             name: 'Player 2',
-            body: [
-              { x: 22, y: 10 },
-              { x: 23, y: 10 },
-              { x: 24, y: 10 },
-              { x: 25, y: 10 },
-            ],
-            prevBody: [
-              { x: 22, y: 10 },
-              { x: 23, y: 10 },
-              { x: 24, y: 10 },
-              { x: 25, y: 10 },
-            ],
+            body: p2Body,
+            prevBody: p2Body.map((p) => ({ ...p })),
             direction: 'LEFT',
             inputQueue: [],
             growPending: 0,
             score: 0,
             applesEaten: 0,
             alive: true,
+            eatPulses: [],
           },
         ];
 
   const foods: FoodItem[] = [];
   const targetApples = settings.mode === '2P' ? 2 : 1;
   for (let i = 0; i < targetApples; i++) {
-    const pos = findFreeCell(GRID_COLS, GRID_ROWS, snakes, foods, obstacles);
+    const pos = findFreeCell(cols, rows, snakes, foods, obstacles);
     if (pos) {
       foods.push({
         id: `apple-init-${i}`,
@@ -188,8 +200,8 @@ export function createInitialWorld(settings: GameSettings): EngineWorld {
   }
 
   return {
-    cols: GRID_COLS,
-    rows: GRID_ROWS,
+    cols,
+    rows,
     tick: 0,
     snakes,
     foods,
@@ -234,7 +246,7 @@ function spawnBurst(
       life: 1,
       maxLife: 18 + Math.floor(Math.random() * 10),
       color,
-      size: 2 + Math.floor(Math.random() * 3),
+      size: 2.5 + Math.random() * 2.5,
     });
   }
 }
@@ -255,12 +267,10 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
     roundEnded: false,
   };
 
-  // Expire timed golden bonus food
   world.foods = world.foods.filter(
     (f) => f.expiresAtTick === undefined || world.tick < f.expiresAtTick
   );
 
-  // 1. Resolve each alive snake's direction & proposed next head
   const nextHeads = new Map<1 | 2, Point>();
   const willGrow = new Map<1 | 2, boolean>();
   const eatenFoodIds = new Set<string>();
@@ -282,16 +292,13 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
     const headPoint = { x: nx, y: ny };
     nextHeads.set(snake.id, headPoint);
 
-    // Check if next head lands on food
     const foodHit = world.foods.find((f) => samePoint(f.position, headPoint));
     const grows = Boolean(foodHit) || snake.growPending > 0;
     willGrow.set(snake.id, grows);
   }
 
-  // 2. Determine collisions cleanly and simultaneously
   const deathReasons = new Map<1 | 2, string>();
 
-  // First check wall & obstacle collisions
   for (const snake of world.snakes) {
     if (!snake.alive) continue;
     const nh = nextHeads.get(snake.id)!;
@@ -308,7 +315,6 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
     }
   }
 
-  // Head-to-head collision check (both move into same square, or swap heads)
   if (world.snakes.length === 2) {
     const s1 = world.snakes[0];
     const s2 = world.snakes[1];
@@ -325,7 +331,6 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
     }
   }
 
-  // Body collision check (excluding each snake's vacating tail if it isn't growing)
   for (const snake of world.snakes) {
     if (!snake.alive || deathReasons.has(snake.id)) continue;
     const nh = nextHeads.get(snake.id)!;
@@ -346,7 +351,6 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
     }
   }
 
-  // 3. Apply deaths or advance movement
   for (const snake of world.snakes) {
     if (!snake.alive) continue;
     const reason = deathReasons.get(snake.id);
@@ -354,18 +358,20 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       snake.alive = false;
       snake.deathReason = reason;
       events.crashed = true;
-      const color = snake.id === 1 ? '#F59E0B' : '#10B981';
+      const color = snake.id === 1 ? '#3B82F6' : '#EF4444';
       spawnBurst(world.particles, snake.body[0], color, 16);
       spawnBurst(world.particles, snake.body[0], '#FDE68A', 8);
     }
   }
 
-  // Snapshot previous body positions before applying movement
   for (const snake of world.snakes) {
     snake.prevBody = snake.body.map((seg) => ({ x: seg.x, y: seg.y }));
+    // Advance digestive pulses down the snake's body
+    snake.eatPulses = snake.eatPulses
+      .map((idx) => idx + 1)
+      .filter((idx) => idx < snake.body.length);
   }
 
-  // Advance surviving snakes
   for (const snake of world.snakes) {
     if (!snake.alive) continue;
     const nh = nextHeads.get(snake.id)!;
@@ -377,17 +383,18 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
 
     if (foodHit) {
       eatenFoodIds.add(foodHit.id);
+      snake.eatPulses.push(0);
       if (foodHit.kind === 'GOLDEN') {
         snake.score += 30;
         snake.applesEaten += 1;
-        snake.growPending += 1; // +1 extra on top of keeping tail = +2 total
+        snake.growPending += 1;
         events.ateGoldenBy.push(snake.id);
         spawnBurst(world.particles, nh, '#FBBF24', 14);
         world.popups.push({
           x: nh.x + 0.5,
           y: nh.y,
           text: '+30',
-          color: '#FDE047',
+          color: '#FEF08A',
           life: 0,
           maxLife: 24,
         });
@@ -400,7 +407,7 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
           x: nh.x + 0.5,
           y: nh.y,
           text: '+10',
-          color: snake.id === 1 ? '#FCD34D' : '#6EE7B7',
+          color: '#FFFFFF',
           life: 0,
           maxLife: 20,
         });
@@ -412,7 +419,6 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
     }
   }
 
-  // Remove eaten foods & maintain apple count
   if (eatenFoodIds.size > 0) {
     world.foods = world.foods.filter((f) => !eatenFoodIds.has(f.id));
   }
@@ -428,16 +434,10 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       world.obstacles
     );
     if (pos) {
-      world.foods.push({
-        id: `apple-${world.tick}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-        position: pos,
-        kind: 'APPLE',
-        spawnTick: world.tick,
-      });
+      foodsPush(world.foods, pos, world.tick, i);
     }
   }
 
-  // Periodically spawn a Golden Bonus Berry every ~60 ticks if none active
   const hasGolden = world.foods.some((f) => f.kind === 'GOLDEN');
   if (!hasGolden && world.tick > 30 && world.tick % 65 === 0) {
     const pos = findFreeCell(
@@ -458,7 +458,6 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
     }
   }
 
-  // 4. Evaluate round end
   if (settings.mode === '1P') {
     if (!world.snakes[0].alive) {
       events.roundEnded = true;
@@ -474,7 +473,10 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       events.roundEnded = true;
       world.roundOutcome = {
         winner: 'DRAW',
-        reason: s1.deathReason === s2.deathReason ? (s1.deathReason || 'Simultaneous Crash') : 'Simultaneous Crash',
+        reason:
+          s1.deathReason === s2.deathReason
+            ? s1.deathReason || 'Simultaneous Crash'
+            : 'Simultaneous Crash',
       };
     } else if (!s1.alive) {
       events.roundEnded = true;
@@ -492,6 +494,15 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
   }
 
   return events;
+}
+
+function foodsPush(foods: FoodItem[], pos: Point, tick: number, idx: number) {
+  foods.push({
+    id: `apple-${tick}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    position: pos,
+    kind: 'APPLE',
+    spawnTick: tick,
+  });
 }
 
 export function stepVisualEffects(world: EngineWorld): void {

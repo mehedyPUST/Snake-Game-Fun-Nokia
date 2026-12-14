@@ -14,10 +14,16 @@ export type SpeedPreset = 'CHILL' | 'ARCADE' | 'TURBO';
 export type WallMode = 'SOLID' | 'WRAP';
 export type ArenaMap = 'OPEN' | 'PILLARS';
 export type MatchTarget = 1 | 3 | 5;
+export type DisplayTheme = 'NOKIA_CLASSIC' | 'NOKIA_SAPPHIRE' | 'OBSIDIAN';
 
 export interface Point {
   x: number;
   y: number;
+}
+
+export interface GridSize {
+  cols: number;
+  rows: number;
 }
 
 export interface GameSettings {
@@ -26,6 +32,7 @@ export interface GameSettings {
   walls: WallMode;
   map: ArenaMap;
   matchTarget: MatchTarget;
+  theme: DisplayTheme;
 }
 
 export interface SnakeEntity {
@@ -40,6 +47,7 @@ export interface SnakeEntity {
   applesEaten: number;
   alive: boolean;
   deathReason?: string;
+  eatPulses: number[];
 }
 
 export interface FoodItem {
