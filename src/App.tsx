@@ -3,7 +3,6 @@ import { ArcadeCanvas } from './components/ArcadeCanvas';
 import { HeaderBar } from './components/HeaderBar';
 import { Overlays } from './components/Overlays';
 import { ScoreHud } from './components/ScoreHud';
-import { TouchControls } from './components/TouchControls';
 import {
   createInitialWorld,
   getLevelNumber,
@@ -36,7 +35,6 @@ export default function App() {
 
   const [settings, setSettings] = useState<GameSettings>(initialPrefs.current.settings);
   const [muted, setMuted] = useState<boolean>(initialPrefs.current.muted);
-  const [crtEnabled, setCrtEnabled] = useState<boolean>(initialPrefs.current.crtEnabled);
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [countdownValue, setCountdownValue] = useState<number>(3);
 
@@ -45,7 +43,6 @@ export default function App() {
   const [showLeaderboard, setShowLeaderboard] = useState<boolean>(false);
   const [scoreSaved, setScoreSaved] = useState<boolean>(false);
 
-  // Match / HUD state synced from engine world
   const [p1Score, setP1Score] = useState<number>(0);
   const [p1Length, setP1Length] = useState<number>(4);
   const [p1Apples, setP1Apples] = useState<number>(0);
@@ -58,6 +55,7 @@ export default function App() {
   const [frameTrigger, setFrameTrigger] = useState<number>(0);
 
   const worldRef = useRef<EngineWorld>(createInitialWorld(initialPrefs.current.settings));
+  const tickProgressRef = useRef<number>(1);
   const settingsRef = useRef<GameSettings>(settings);
   const gameStateRef = useRef<GameState>(gameState);
   const p1WinsRef = useRef<number>(0);
@@ -66,8 +64,8 @@ export default function App() {
 
   useEffect(() => {
     settingsRef.current = settings;
-    savePrefs({ muted, crtEnabled, settings });
-  }, [settings, muted, crtEnabled]);
+    savePrefs({ muted, crtEnabled: false, settings });
+  }, [settings, muted]);
 
   useEffect(() => {
     soundFX.setMuted(muted);
@@ -111,6 +109,7 @@ export default function App() {
       setShowLeaderboard(false);
 
       worldRef.current = createInitialWorld(activeSettings);
+      tickProgressRef.current = 1;
       syncHudFromWorld();
       setCountdownValue(3);
       setGameState('COUNTDOWN');
@@ -131,14 +130,15 @@ export default function App() {
       } else {
         setCountdownValue(0);
         soundFX.playCountdownTick(true);
+        tickProgressRef.current = 0;
         setGameState('PLAYING');
       }
-    }, 520);
+    }, 500);
 
     return () => window.clearTimeout(timer);
   }, [gameState, countdownValue]);
 
-  // Main fixed-timestep simulation + particle animation loop
+  // Main fixed-timestep simulation + smooth 60fps interpolation loop
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -173,6 +173,7 @@ export default function App() {
           }
 
           if (events.roundEnded) {
+            tickProgressRef.current = 1;
             if (settingsRef.current.mode === '1P') {
               gameStateRef.current = 'GAME_OVER';
               setGameState('GAME_OVER');
@@ -213,6 +214,10 @@ export default function App() {
           }
         }
 
+        if (gameStateRef.current === 'PLAYING') {
+          tickProgressRef.current = Math.min(1, accumulator / tickMs);
+        }
+
         stepVisualEffects(world);
         if (stepped || world.particles.length > 0 || world.popups.length > 0) {
           syncHudFromWorld();
@@ -223,6 +228,8 @@ export default function App() {
       ) {
         stepVisualEffects(world);
         setFrameTrigger((n) => n + 1);
+      } else {
+        accumulator = 0;
       }
 
       rafId = requestAnimationFrame(loop);
@@ -248,6 +255,7 @@ export default function App() {
         const next = { ...prev, ...patch };
         if (gameStateRef.current === 'TITLE_MENU') {
           worldRef.current = createInitialWorld(next);
+          tickProgressRef.current = 1;
           syncHudFromWorld();
         }
         return next;
@@ -270,6 +278,7 @@ export default function App() {
     soundFX.playMenuClick();
     setShowLeaderboard(false);
     worldRef.current = createInitialWorld(settingsRef.current);
+    tickProgressRef.current = 1;
     p1WinsRef.current = 0;
     p2WinsRef.current = 0;
     setP1RoundWins(0);
@@ -279,7 +288,6 @@ export default function App() {
     setGameState('TITLE_MENU');
   }, [syncHudFromWorld]);
 
-  // Global keyboard shortcuts & controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -302,7 +310,6 @@ export default function App() {
         e.preventDefault();
       }
 
-      // Pause / Resume shortcuts
       if (key === ' ' || lower === 'p' || key === 'Escape') {
         if (state === 'PLAYING') {
           setGameState('PAUSED');
@@ -316,7 +323,6 @@ export default function App() {
         }
       }
 
-      // Menu / Round / Game Over quick-confirm shortcuts
       if (key === 'Enter' || key === ' ') {
         if (state === 'TITLE_MENU' && !showLeaderboard) {
           soundFX.playMenuClick();
@@ -328,7 +334,10 @@ export default function App() {
           beginRound(settingsRef.current, false);
           return;
         }
-        if (state === 'GAME_OVER' && !(mode === '1P' && qualifiesForHighScore(p1Score, highScores) && !scoreSaved)) {
+        if (
+          state === 'GAME_OVER' &&
+          !(mode === '1P' && qualifiesForHighScore(p1Score, highScores) && !scoreSaved)
+        ) {
           soundFX.playMenuClick();
           beginRound(settingsRef.current, true);
           return;
@@ -337,13 +346,11 @@ export default function App() {
 
       if (state !== 'PLAYING') return;
 
-      // Player 1 WASD
       if (lower === 'w') handlePlayerTurn(1, 'UP');
       else if (lower === 's') handlePlayerTurn(1, 'DOWN');
       else if (lower === 'a') handlePlayerTurn(1, 'LEFT');
       else if (lower === 'd') handlePlayerTurn(1, 'RIGHT');
 
-      // Arrow keys -> P1 in 1P mode, P2 in 2P mode
       const arrowTarget: 1 | 2 = mode === '1P' ? 1 : 2;
       if (key === 'ArrowUp') handlePlayerTurn(arrowTarget, 'UP');
       else if (key === 'ArrowDown') handlePlayerTurn(arrowTarget, 'DOWN');
@@ -378,13 +385,11 @@ export default function App() {
   const qualifies = settings.mode === '1P' && qualifiesForHighScore(p1Score, highScores);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0B0D12] text-[#F3F4F6]">
+    <div className="min-h-screen flex flex-col bg-[#080A0F] text-[#F3F4F6]">
       <HeaderBar
         gameState={gameState}
         muted={muted}
-        crtEnabled={crtEnabled}
         onToggleMute={() => setMuted((m) => !m)}
-        onToggleCrt={() => setCrtEnabled((c) => !c)}
         onTogglePause={handleTogglePause}
         onOpenMenu={handleOpenMenu}
         onOpenLeaderboard={() => {
@@ -394,7 +399,7 @@ export default function App() {
       />
 
       <main className="flex-1 flex flex-col items-center justify-center px-3 sm:px-6 py-3 sm:py-4">
-        <div className="w-full max-w-[min(56rem,calc((100dvh-12.5rem)*1.4))] min-w-[290px] flex flex-col">
+        <div className="w-full max-w-[min(58rem,calc((100dvh-11.5rem)*1.4))] min-w-[290px] flex flex-col">
           <ScoreHud
             settings={settings}
             p1Score={p1Score}
@@ -408,15 +413,15 @@ export default function App() {
             bestScore={bestScore}
           />
 
-          {/* Arcade Monitor Bezel */}
-          <div className="relative w-full bg-[#131723] p-2 sm:p-3 border-x border-b border-[#22293A] rounded-b-md shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
-            <div className="relative w-full border border-[#2A3246] bg-[#07090E] overflow-hidden">
+          <div className="relative w-full bg-[#0F131D] p-1.5 sm:p-2 border-x border-b border-white/[0.08] rounded-b-xl shadow-[0_24px_60px_rgba(0,0,0,0.7)]">
+            <div className="relative w-full rounded-lg border border-white/[0.06] bg-[#080A0F] overflow-hidden">
               <ArcadeCanvas
                 worldRef={worldRef}
+                tickProgressRef={tickProgressRef}
                 settings={settings}
                 gameState={gameState}
-                crtEnabled={crtEnabled}
                 frameTrigger={frameTrigger}
+                onSwipeTurn={handlePlayerTurn}
               />
 
               <Overlays
@@ -456,16 +461,13 @@ export default function App() {
             </div>
           </div>
 
-          <TouchControls mode={settings.mode} onTurn={handlePlayerTurn} />
-
-          {/* Clean single-line control hint strip below cabinet on desktop */}
-          <div className="hidden md:flex items-center justify-between px-1 pt-2.5 text-xs font-mono text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-2.5 text-xs text-slate-400">
             <span>
               {settings.mode === '2P'
-                ? 'Player 1: W A S D · Player 2: Arrow Keys'
-                : 'Move: Arrow Keys or W A S D'}
+                ? 'P1: Swipe Left or W A S D · P2: Swipe Right or Arrow Keys'
+                : 'Swipe screen, drag mouse, or use Arrow / W A S D keys'}
             </span>
-            <span>Space / P: Pause · Red Apple +10 · Golden Star +30</span>
+            <span className="font-mono hidden sm:inline">Space / P: Pause</span>
           </div>
         </div>
       </main>

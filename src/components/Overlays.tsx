@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Play, RotateCcw, Trophy, Users, User } from 'lucide-react';
+import { ArrowRight, Play, RotateCcw, Trophy, User, Users } from 'lucide-react';
 import {
   ArenaMap,
   DuelStats,
@@ -68,52 +68,50 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (showLeaderboard) {
     return (
-      <div className="absolute inset-0 bg-[#07090E]/95 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 z-20">
-        <div className="w-full max-w-md bg-[#121621] border border-[#262E40] rounded-md p-5 sm:p-6">
+      <div className="absolute inset-0 bg-[#080A0F]/88 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 z-20">
+        <div className="w-full max-w-md bg-[#111622] border border-white/[0.1] rounded-xl p-5 sm:p-6 shadow-2xl">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-400" />
-              <h2 className="font-arcade text-base text-white">1P High Scores</h2>
+              <h2 className="font-display text-lg font-bold text-white">Solo Leaderboard</h2>
             </div>
             <button
               type="button"
               onClick={onCloseLeaderboard}
-              className="px-3 py-1 text-xs font-medium bg-[#1C2232] hover:bg-[#262F45] text-slate-200 border border-[#2D374E] rounded cursor-pointer"
+              className="px-3 py-1.5 text-xs font-medium bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/[0.08] rounded-lg cursor-pointer transition-colors"
             >
               Close
             </button>
           </div>
 
-          <div className="divide-y divide-[#1E2433] border-y border-[#1E2433]">
+          <div className="divide-y divide-white/[0.06] border-y border-white/[0.06]">
             {highScores.map((entry, idx) => (
               <div
                 key={entry.id}
                 className="py-2.5 flex items-center justify-between text-xs font-mono"
               >
                 <div className="flex items-center gap-3">
-                  <span className="text-slate-500 w-5 tabular-nums">
-                    {idx + 1}.
-                  </span>
-                  <span className="font-arcade text-sm text-amber-300 tracking-widest">
+                  <span className="text-slate-500 w-5 tabular-nums">{idx + 1}.</span>
+                  <span className="font-display text-sm font-bold text-amber-300 tracking-wider">
                     {entry.initials}
                   </span>
                   <span className="text-slate-400">
                     {entry.speed === 'CHILL'
                       ? 'Chill'
                       : entry.speed === 'ARCADE'
-                      ? 'Arcade'
+                      ? 'Standard'
                       : 'Turbo'}{' '}
                     · {entry.walls === 'SOLID' ? 'Solid' : 'Wrap'}
                   </span>
                 </div>
-                <span className="font-arcade text-sm text-white tabular-nums">
-                  {String(entry.score).padStart(4, '0')}
+                <span className="font-display text-sm font-bold text-white tabular-nums">
+                  {entry.score}
                 </span>
               </div>
             ))}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-[#1E2433] flex items-center justify-between text-xs text-slate-400 font-mono">
+          <div className="mt-4 pt-3 border-t border-white/[0.06] flex items-center justify-between text-xs text-slate-400 font-mono">
             <span>Local 2P Matches</span>
             <span className="tabular-nums text-slate-300">
               P1 {duelStats.p1MatchWins} · P2 {duelStats.p2MatchWins} · Draws {duelStats.draws}
@@ -126,14 +124,14 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (gameState === 'COUNTDOWN') {
     return (
-      <div className="absolute inset-0 bg-[#07090E]/55 flex flex-col items-center justify-center p-4 z-10 pointer-events-none">
-        <div className="font-arcade text-5xl sm:text-6xl text-amber-400 drop-shadow-[0_4px_0_rgba(0,0,0,0.9)]">
-          {countdownValue > 0 ? countdownValue : 'GO!'}
+      <div className="absolute inset-0 bg-[#080A0F]/45 flex flex-col items-center justify-center p-4 z-10 pointer-events-none">
+        <div className="font-display text-6xl sm:text-7xl font-extrabold text-white drop-shadow-[0_6px_24px_rgba(0,0,0,0.85)]">
+          {countdownValue > 0 ? countdownValue : 'GO'}
         </div>
-        <p className="mt-3 text-xs sm:text-sm font-mono text-slate-200 bg-[#0B0D12]/85 px-3 py-1 border border-[#262E40]">
+        <p className="mt-3 text-xs sm:text-sm font-medium text-slate-200 bg-[#0B0E16]/85 backdrop-blur-sm px-3.5 py-1.5 rounded-lg border border-white/[0.08]">
           {settings.mode === '2P'
-            ? 'P1: W A S D  ·  P2: Arrow Keys'
-            : 'Use Arrow Keys or W A S D'}
+            ? 'Swipe Left / Right Half or Use W A S D & Arrows'
+            : 'Swipe Anywhere or Use Arrow Keys / W A S D'}
         </p>
       </div>
     );
@@ -141,17 +139,15 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (gameState === 'TITLE_MENU') {
     return (
-      <div className="absolute inset-0 bg-[#07090E]/92 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 z-10 overflow-y-auto">
-        <div className="w-full max-w-xl bg-[#121621] border border-[#262E40] rounded-md p-4 sm:p-6 my-auto">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-[#1E2433]">
-            <div>
-              <h1 className="font-arcade text-xl sm:text-2xl text-amber-400 tracking-wide">
-                VIPER GRID
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                Retro arcade snake for solo high-score runs or head-to-head local duels.
-              </p>
-            </div>
+      <div className="absolute inset-0 bg-[#080A0F]/82 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 z-10 overflow-y-auto">
+        <div className="w-full max-w-xl bg-[#111622]/95 border border-white/[0.09] rounded-xl p-4 sm:p-6 my-auto shadow-2xl">
+          <div className="pb-4 border-b border-white/[0.07]">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight">
+              Viper Grid
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-300 mt-1">
+              Smooth articulated serpent physics with swipe steering and local multiplayer duels.
+            </p>
           </div>
 
           {/* Mode Selector */}
@@ -160,7 +156,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
-                  { id: '1P', label: '1P Solo Arcade', icon: User },
+                  { id: '1P', label: '1P Solo Run', icon: User },
                   { id: '2P', label: '2P Local Duel', icon: Users },
                 ] as const
               ).map(({ id, label, icon: Icon }) => {
@@ -170,10 +166,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     key={id}
                     type="button"
                     onClick={() => onChangeSettings({ mode: id as GameMode })}
-                    className={`flex items-center justify-center gap-2 px-3 py-2.5 text-xs sm:text-sm font-semibold border rounded transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`flex items-center justify-center gap-2 px-3 py-2.5 text-xs sm:text-sm font-semibold border rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                       active
-                        ? 'bg-amber-500/15 border-amber-400 text-amber-300'
-                        : 'bg-[#171C28] border-[#262E40] text-slate-300 hover:text-white hover:border-[#37435E]'
+                        ? 'bg-amber-400/15 border-amber-400/70 text-amber-300'
+                        : 'bg-white/[0.03] border-white/[0.08] text-slate-300 hover:text-white hover:bg-white/[0.06]'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
@@ -189,11 +185,11 @@ export const Overlays: React.FC<OverlaysProps> = ({
             {/* Speed */}
             <div>
               <div className="text-xs font-medium text-slate-400 mb-1.5">Speed</div>
-              <div className="grid grid-cols-3 gap-1 bg-[#0C0F17] p-1 border border-[#1E2433] rounded">
+              <div className="grid grid-cols-3 gap-1 bg-[#090C13] p-1 border border-white/[0.07] rounded-lg">
                 {(
                   [
                     { id: 'CHILL', label: 'Chill' },
-                    { id: 'ARCADE', label: 'Arcade' },
+                    { id: 'ARCADE', label: 'Standard' },
                     { id: 'TURBO', label: 'Turbo' },
                   ] as { id: SpeedPreset; label: string }[]
                 ).map((item) => (
@@ -201,9 +197,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => onChangeSettings({ speed: item.id })}
-                    className={`py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
+                    className={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                       settings.speed === item.id
-                        ? 'bg-[#22293A] text-white'
+                        ? 'bg-white/[0.12] text-white'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
@@ -215,11 +211,11 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
             {/* Walls */}
             <div>
-              <div className="text-xs font-medium text-slate-400 mb-1.5">Arena Walls</div>
-              <div className="grid grid-cols-2 gap-1 bg-[#0C0F17] p-1 border border-[#1E2433] rounded">
+              <div className="text-xs font-medium text-slate-400 mb-1.5">Arena Edges</div>
+              <div className="grid grid-cols-2 gap-1 bg-[#090C13] p-1 border border-white/[0.07] rounded-lg">
                 {(
                   [
-                    { id: 'SOLID', label: 'Solid' },
+                    { id: 'SOLID', label: 'Solid Walls' },
                     { id: 'WRAP', label: 'Wrap-Around' },
                   ] as { id: WallMode; label: string }[]
                 ).map((item) => (
@@ -227,9 +223,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => onChangeSettings({ walls: item.id })}
-                    className={`py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
+                    className={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                       settings.walls === item.id
-                        ? 'bg-[#22293A] text-white'
+                        ? 'bg-white/[0.12] text-white'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
@@ -241,11 +237,11 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
             {/* Map Obstacles */}
             <div>
-              <div className="text-xs font-medium text-slate-400 mb-1.5">Layout</div>
-              <div className="grid grid-cols-2 gap-1 bg-[#0C0F17] p-1 border border-[#1E2433] rounded">
+              <div className="text-xs font-medium text-slate-400 mb-1.5">Arena Layout</div>
+              <div className="grid grid-cols-2 gap-1 bg-[#090C13] p-1 border border-white/[0.07] rounded-lg">
                 {(
                   [
-                    { id: 'OPEN', label: 'Open Grid' },
+                    { id: 'OPEN', label: 'Open Arena' },
                     { id: 'PILLARS', label: 'Pillars' },
                   ] as { id: ArenaMap; label: string }[]
                 ).map((item) => (
@@ -253,9 +249,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => onChangeSettings({ map: item.id })}
-                    className={`py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
+                    className={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                       settings.map === item.id
-                        ? 'bg-[#22293A] text-white'
+                        ? 'bg-white/[0.12] text-white'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
@@ -269,7 +265,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
             {settings.mode === '2P' ? (
               <div>
                 <div className="text-xs font-medium text-slate-400 mb-1.5">Match Format</div>
-                <div className="grid grid-cols-3 gap-1 bg-[#0C0F17] p-1 border border-[#1E2433] rounded">
+                <div className="grid grid-cols-3 gap-1 bg-[#090C13] p-1 border border-white/[0.07] rounded-lg">
                   {(
                     [
                       { id: 1, label: '1 Round' },
@@ -281,9 +277,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => onChangeSettings({ matchTarget: item.id })}
-                      className={`py-1.5 text-xs font-medium rounded transition-colors cursor-pointer ${
+                      className={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                         settings.matchTarget === item.id
-                          ? 'bg-[#22293A] text-white'
+                          ? 'bg-white/[0.12] text-white'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
@@ -294,10 +290,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
               </div>
             ) : (
               <div className="flex flex-col justify-end">
-                <div className="bg-[#0C0F17] border border-[#1E2433] rounded px-3 py-2 flex items-center justify-between text-xs">
-                  <span className="text-slate-400">Record to Beat</span>
-                  <span className="font-arcade text-amber-300 tabular-nums">
-                    {highScores[0]?.initials ?? 'ACE'} · {String(highScores[0]?.score ?? 0).padStart(4, '0')}
+                <div className="bg-[#090C13] border border-white/[0.07] rounded-lg px-3 py-2 flex items-center justify-between text-xs">
+                  <span className="text-slate-400">High Score</span>
+                  <span className="font-mono font-semibold text-amber-300 tabular-nums">
+                    {highScores[0]?.initials ?? 'ACE'} · {highScores[0]?.score ?? 0}
                   </span>
                 </div>
               </div>
@@ -305,34 +301,33 @@ export const Overlays: React.FC<OverlaysProps> = ({
           </div>
 
           {/* Controls Summary */}
-          <div className="mt-4 pt-3 border-t border-[#1E2433] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono">
+          <div className="mt-4 pt-3 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
             {settings.mode === '2P' ? (
               <>
                 <span>
-                  <span className="text-amber-300 font-semibold">P1</span> W A S D
+                  <span className="text-amber-300 font-semibold">P1</span> Swipe Left or W A S D
                 </span>
                 <span>
-                  <span className="text-emerald-300 font-semibold">P2</span> Arrow Keys
+                  <span className="text-emerald-300 font-semibold">P2</span> Swipe Right or Arrows
                 </span>
-                <span className="text-slate-400">Space to Pause</span>
               </>
             ) : (
               <>
-                <span>Move: Arrow Keys or W A S D</span>
-                <span className="text-slate-400">Golden Star: +30 pts</span>
+                <span>Steer: Swipe screen, drag mouse, or Arrow / W A S D keys</span>
+                <span className="text-slate-400 font-mono">Golden Orb +30</span>
               </>
             )}
           </div>
 
           {/* Primary CTA */}
-          <div className="mt-4 flex items-center justify-end gap-3">
+          <div className="mt-4 flex items-center justify-end">
             <button
               type="button"
               onClick={onStartGame}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-[#0B0D12] font-arcade text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <Play className="w-4 h-4 fill-current" />
-              <span>Start Game</span>
+              <span>Start Match</span>
             </button>
           </div>
         </div>
@@ -342,29 +337,29 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (gameState === 'PAUSED') {
     return (
-      <div className="absolute inset-0 bg-[#07090E]/82 backdrop-blur-xs flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-xs bg-[#121621] border border-[#262E40] rounded-md p-5 text-center">
-          <h2 className="font-arcade text-lg text-white">Game Paused</h2>
+      <div className="absolute inset-0 bg-[#080A0F]/78 backdrop-blur-md flex items-center justify-center p-4 z-10">
+        <div className="w-full max-w-xs bg-[#111622] border border-white/[0.09] rounded-xl p-5 text-center shadow-2xl">
+          <h2 className="font-display text-xl font-bold text-white">Game Paused</h2>
           <p className="text-xs text-slate-400 mt-1">Press Space or P to resume</p>
           <div className="mt-5 flex flex-col gap-2">
             <button
               type="button"
               onClick={onResume}
-              className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-[#0B0D12] font-semibold text-sm rounded transition-colors cursor-pointer"
+              className="w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer"
             >
               Resume
             </button>
             <button
               type="button"
               onClick={onRestart}
-              className="w-full py-2 bg-[#1A202E] hover:bg-[#232B3D] text-slate-200 border border-[#2B344A] text-sm rounded transition-colors cursor-pointer"
+              className="w-full py-2 bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/[0.08] text-sm rounded-lg transition-colors cursor-pointer"
             >
               Restart
             </button>
             <button
               type="button"
               onClick={onMainMenu}
-              className="w-full py-2 bg-transparent hover:bg-[#1A202E] text-slate-400 hover:text-slate-200 text-sm rounded transition-colors cursor-pointer"
+              className="w-full py-2 bg-transparent hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 text-sm rounded-lg transition-colors cursor-pointer"
             >
               Main Menu
             </button>
@@ -383,18 +378,18 @@ export const Overlays: React.FC<OverlaysProps> = ({
         : 'Round Draw';
     const accent =
       roundOutcome.winner === 1
-        ? 'text-amber-400'
+        ? 'text-amber-300'
         : roundOutcome.winner === 2
-        ? 'text-emerald-400'
+        ? 'text-emerald-300'
         : 'text-slate-200';
 
     return (
-      <div className="absolute inset-0 bg-[#07090E]/85 backdrop-blur-xs flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-sm bg-[#121621] border border-[#262E40] rounded-md p-5 text-center">
-          <h2 className={`font-arcade text-lg ${accent}`}>{headline}</h2>
+      <div className="absolute inset-0 bg-[#080A0F]/80 backdrop-blur-md flex items-center justify-center p-4 z-10">
+        <div className="w-full max-w-sm bg-[#111622] border border-white/[0.09] rounded-xl p-5 text-center shadow-2xl">
+          <h2 className={`font-display text-xl font-bold ${accent}`}>{headline}</h2>
           <p className="text-xs text-slate-300 mt-1.5">{roundOutcome.reason}</p>
 
-          <div className="mt-4 py-3 px-4 bg-[#0B0E15] border border-[#1E2433] rounded flex items-center justify-center gap-6 font-arcade text-xl tabular-nums">
+          <div className="mt-4 py-3 px-4 bg-[#090C13] border border-white/[0.07] rounded-lg flex items-center justify-center gap-6 font-display text-2xl font-bold tabular-nums">
             <span className="text-amber-400">{p1RoundWins}</span>
             <span className="text-slate-500 text-sm">—</span>
             <span className="text-emerald-400">{p2RoundWins}</span>
@@ -403,7 +398,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
           <button
             type="button"
             onClick={onNextRound}
-            className="mt-5 w-full inline-flex items-center justify-center gap-2 py-2.5 bg-amber-500 hover:bg-amber-400 text-[#0B0D12] font-semibold text-sm rounded transition-colors cursor-pointer"
+            className="mt-5 w-full inline-flex items-center justify-center gap-2 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer"
           >
             <span>Next Round</span>
             <ArrowRight className="w-4 h-4" />
@@ -419,27 +414,27 @@ export const Overlays: React.FC<OverlaysProps> = ({
   if (gameState === 'GAME_OVER') {
     if (settings.mode === '1P') {
       return (
-        <div className="absolute inset-0 bg-[#07090E]/88 backdrop-blur-xs flex items-center justify-center p-4 z-10">
-          <div className="w-full max-w-sm bg-[#121621] border border-[#262E40] rounded-md p-5 text-center">
-            <h2 className="font-arcade text-xl text-red-400">Game Over</h2>
+        <div className="absolute inset-0 bg-[#080A0F]/84 backdrop-blur-md flex items-center justify-center p-4 z-10">
+          <div className="w-full max-w-sm bg-[#111622] border border-white/[0.09] rounded-xl p-5 text-center shadow-2xl">
+            <h2 className="font-display text-2xl font-bold text-rose-400">Run Ended</h2>
             <p className="text-xs text-slate-400 mt-1">{roundOutcome.reason}</p>
 
-            <div className="mt-4 grid grid-cols-3 gap-2 bg-[#0B0E15] border border-[#1E2433] rounded p-3">
+            <div className="mt-4 grid grid-cols-3 gap-2 bg-[#090C13] border border-white/[0.07] rounded-lg p-3">
               <div>
                 <div className="text-[11px] text-slate-400">Score</div>
-                <div className="font-arcade text-base text-amber-300 tabular-nums mt-0.5">
+                <div className="font-display text-lg font-bold text-amber-300 tabular-nums mt-0.5">
                   {p1Score}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] text-slate-400">Length</div>
-                <div className="font-arcade text-base text-white tabular-nums mt-0.5">
+                <div className="font-display text-lg font-bold text-white tabular-nums mt-0.5">
                   {p1Length}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">Fruit</div>
-                <div className="font-arcade text-base text-emerald-300 tabular-nums mt-0.5">
+                <div className="text-[11px] text-slate-400">Apples</div>
+                <div className="font-display text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
                   {p1Apples}
                 </div>
               </div>
@@ -451,7 +446,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   e.preventDefault();
                   onSaveInitials(initials);
                 }}
-                className="mt-4 p-3 bg-[#171C28] border border-amber-500/40 rounded text-left"
+                className="mt-4 p-3 bg-amber-400/10 border border-amber-400/30 rounded-lg text-left"
               >
                 <div className="text-xs font-semibold text-amber-300">
                   New Top 5 Score — Enter Initials
@@ -464,15 +459,15 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     onChange={(e) =>
                       setInitials(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
                     }
-                    className="w-24 px-3 py-1.5 bg-[#0B0D12] border border-[#2D374E] rounded font-arcade text-sm text-center text-white tracking-widest uppercase focus:outline-none focus:border-amber-400"
-                    aria-label="3-letter arcade initials"
+                    className="w-24 px-3 py-1.5 bg-[#080A0F] border border-white/[0.15] rounded-lg font-display font-bold text-sm text-center text-white tracking-widest uppercase focus:outline-none focus:border-amber-400"
+                    aria-label="3-letter player initials"
                     autoFocus
                   />
                   <button
                     type="submit"
-                    className="flex-1 py-1.5 px-3 bg-amber-500 hover:bg-amber-400 text-[#0B0D12] text-xs font-semibold rounded cursor-pointer"
+                    className="flex-1 py-1.5 px-3 bg-amber-400 hover:bg-amber-300 text-[#080A0F] text-xs font-semibold rounded-lg cursor-pointer"
                   >
-                    Save Record
+                    Save Score
                   </button>
                 </div>
               </form>
@@ -488,7 +483,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
               <button
                 type="button"
                 onClick={onRestart}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 bg-amber-500 hover:bg-amber-400 text-[#0B0D12] font-semibold text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
                 <RotateCcw className="w-4 h-4" />
                 <span>Play Again</span>
@@ -496,7 +491,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
               <button
                 type="button"
                 onClick={onMainMenu}
-                className="px-4 py-2.5 bg-[#1A202E] hover:bg-[#232B3D] text-slate-200 border border-[#2B344A] text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
+                className="px-4 py-2.5 bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/[0.08] text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap"
               >
                 Main Menu
               </button>
@@ -506,7 +501,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
       );
     }
 
-    // 2P Match Over
     const matchWinner =
       p1RoundWins > p2RoundWins ? 1 : p2RoundWins > p1RoundWins ? 2 : roundOutcome.winner;
     const championText =
@@ -517,31 +511,31 @@ export const Overlays: React.FC<OverlaysProps> = ({
         : 'Match Tied';
     const championColor =
       matchWinner === 1
-        ? 'text-amber-400'
+        ? 'text-amber-300'
         : matchWinner === 2
-        ? 'text-emerald-400'
+        ? 'text-emerald-300'
         : 'text-white';
 
     return (
-      <div className="absolute inset-0 bg-[#07090E]/88 backdrop-blur-xs flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-sm bg-[#121621] border border-[#262E40] rounded-md p-5 text-center">
-          <h2 className={`font-arcade text-lg sm:text-xl ${championColor}`}>
+      <div className="absolute inset-0 bg-[#080A0F]/84 backdrop-blur-md flex items-center justify-center p-4 z-10">
+        <div className="w-full max-w-sm bg-[#111622] border border-white/[0.09] rounded-xl p-5 text-center shadow-2xl">
+          <h2 className={`font-display text-xl sm:text-2xl font-bold ${championColor}`}>
             {championText}
           </h2>
           <p className="text-xs text-slate-300 mt-1">{roundOutcome.reason}</p>
 
-          <div className="mt-4 py-3 px-4 bg-[#0B0E15] border border-[#1E2433] rounded">
+          <div className="mt-4 py-3 px-4 bg-[#090C13] border border-white/[0.07] rounded-lg">
             <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
               <span>Player 1</span>
               <span>Rounds</span>
               <span>Player 2</span>
             </div>
-            <div className="flex items-center justify-between font-arcade text-xl tabular-nums">
+            <div className="flex items-center justify-between font-display text-2xl font-bold tabular-nums">
               <span className="text-amber-400">{p1RoundWins}</span>
               <span className="text-slate-600 text-sm">—</span>
               <span className="text-emerald-400">{p2RoundWins}</span>
             </div>
-            <div className="mt-2 pt-2 border-t border-[#1E2433] flex items-center justify-between text-xs font-mono text-slate-400 tabular-nums">
+            <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between text-xs font-mono text-slate-400 tabular-nums">
               <span>Final Round: {p1Score}</span>
               <span>Final Round: {p2Score}</span>
             </div>
@@ -551,7 +545,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <button
               type="button"
               onClick={onRestart}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 bg-amber-500 hover:bg-amber-400 text-[#0B0D12] font-semibold text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Rematch</span>
@@ -559,7 +553,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <button
               type="button"
               onClick={onMainMenu}
-              className="px-4 py-2.5 bg-[#1A202E] hover:bg-[#232B3D] text-slate-200 border border-[#2B344A] text-sm rounded transition-colors cursor-pointer whitespace-nowrap"
+              className="px-4 py-2.5 bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/[0.08] text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap"
             >
               Main Menu
             </button>

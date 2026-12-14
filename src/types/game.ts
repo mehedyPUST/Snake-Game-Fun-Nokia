@@ -32,6 +32,7 @@ export interface SnakeEntity {
   id: 1 | 2;
   name: string;
   body: Point[];
+  prevBody: Point[];
   direction: Direction;
   inputQueue: Direction[];
   growPending: number;

@@ -112,6 +112,12 @@ export function createInitialWorld(settings: GameSettings): EngineWorld {
               { x: 6, y: 10 },
               { x: 5, y: 10 },
             ],
+            prevBody: [
+              { x: 8, y: 10 },
+              { x: 7, y: 10 },
+              { x: 6, y: 10 },
+              { x: 5, y: 10 },
+            ],
             direction: 'RIGHT',
             inputQueue: [],
             growPending: 0,
@@ -130,6 +136,12 @@ export function createInitialWorld(settings: GameSettings): EngineWorld {
               { x: 3, y: 10 },
               { x: 2, y: 10 },
             ],
+            prevBody: [
+              { x: 5, y: 10 },
+              { x: 4, y: 10 },
+              { x: 3, y: 10 },
+              { x: 2, y: 10 },
+            ],
             direction: 'RIGHT',
             inputQueue: [],
             growPending: 0,
@@ -141,6 +153,12 @@ export function createInitialWorld(settings: GameSettings): EngineWorld {
             id: 2,
             name: 'Player 2',
             body: [
+              { x: 22, y: 10 },
+              { x: 23, y: 10 },
+              { x: 24, y: 10 },
+              { x: 25, y: 10 },
+            ],
+            prevBody: [
               { x: 22, y: 10 },
               { x: 23, y: 10 },
               { x: 24, y: 10 },
@@ -340,6 +358,11 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       spawnBurst(world.particles, snake.body[0], color, 16);
       spawnBurst(world.particles, snake.body[0], '#FDE68A', 8);
     }
+  }
+
+  // Snapshot previous body positions before applying movement
+  for (const snake of world.snakes) {
+    snake.prevBody = snake.body.map((seg) => ({ x: seg.x, y: seg.y }));
   }
 
   // Advance surviving snakes

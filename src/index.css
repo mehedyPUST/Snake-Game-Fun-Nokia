@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-arcade: "Silkscreen", monospace;
+  --font-display: "Outfit", system-ui, -apple-system, sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
@@ -9,37 +9,13 @@
 @layer base {
   html,
   body {
-    background-color: #0b0d12;
+    background-color: #080a0f;
     color: #f3f4f6;
     font-family: var(--font-sans);
     overflow-x: hidden;
   }
 }
 
-.crt-scanlines {
-  background: linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0) 50%,
-    rgba(0, 0, 0, 0.28) 50%
-  );
-  background-size: 100% 4px;
-}
-
-.crt-vignette {
-  background: radial-gradient(
-    circle at center,
-    transparent 62%,
-    rgba(0, 0, 0, 0.55) 100%
-  );
-}
-
-.pixel-canvas {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .crt-scanlines {
-    opacity: 0.35;
-  }
+.font-display {
+  font-family: var(--font-display);
 }

@@ -1,4 +1,4 @@
-class RetroSoundEngine {
+class ModernSoundEngine {
   private ctx: AudioContext | null = null;
   private muted: boolean = false;
 
@@ -29,7 +29,7 @@ class RetroSoundEngine {
   private playTone(
     freq: number,
     duration: number,
-    type: OscillatorType = 'square',
+    type: OscillatorType = 'sine',
     volume: number = 0.08,
     delay: number = 0,
     slideToFreq?: number
@@ -51,38 +51,39 @@ class RetroSoundEngine {
     }
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.008);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
 
     osc.start(now);
-    osc.stop(now + duration + 0.01);
+    osc.stop(now + duration + 0.015);
   }
 
   public playTurn() {
-    this.playTone(220, 0.035, 'triangle', 0.035, 0, 260);
+    this.playTone(260, 0.04, 'sine', 0.03, 0, 320);
   }
 
   public playEat(isPlayerTwo = false) {
     const base = isPlayerTwo ? 587.33 : 523.25;
-    this.playTone(base, 0.06, 'square', 0.07, 0);
-    this.playTone(base * 1.5, 0.09, 'square', 0.07, 0.055);
+    this.playTone(base, 0.09, 'triangle', 0.08, 0);
+    this.playTone(base * 1.5, 0.12, 'sine', 0.07, 0.045);
   }
 
   public playGoldenEat() {
-    this.playTone(587.33, 0.06, 'square', 0.08, 0);
-    this.playTone(783.99, 0.06, 'square', 0.08, 0.055);
-    this.playTone(1046.5, 0.07, 'square', 0.08, 0.11);
-    this.playTone(1318.5, 0.14, 'square', 0.08, 0.17);
+    this.playTone(587.33, 0.08, 'triangle', 0.08, 0);
+    this.playTone(783.99, 0.08, 'triangle', 0.08, 0.05);
+    this.playTone(1046.5, 0.1, 'sine', 0.08, 0.1);
+    this.playTone(1318.5, 0.18, 'sine', 0.07, 0.15);
   }
 
   public playCountdownTick(finalGo = false) {
     if (finalGo) {
-      this.playTone(880, 0.18, 'square', 0.09, 0);
+      this.playTone(659.25, 0.14, 'triangle', 0.08, 0);
+      this.playTone(987.77, 0.22, 'sine', 0.08, 0.04);
     } else {
-      this.playTone(440, 0.09, 'square', 0.07, 0);
+      this.playTone(440, 0.1, 'sine', 0.06, 0);
     }
   }
 
@@ -90,26 +91,25 @@ class RetroSoundEngine {
     const ctx = this.getContext();
     if (!ctx) return;
 
-    // Low descending sawtooth + short noise burst for classic arcade crash
-    this.playTone(180, 0.28, 'sawtooth', 0.1, 0, 42);
+    this.playTone(150, 0.3, 'triangle', 0.12, 0, 38);
 
-    const bufferSize = Math.floor(ctx.sampleRate * 0.22);
+    const bufferSize = Math.floor(ctx.sampleRate * 0.18);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.8);
     }
     const noise = ctx.createBufferSource();
     noise.buffer = buffer;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(900, ctx.currentTime);
-    filter.frequency.exponentialRampToValueAtTime(140, ctx.currentTime + 0.22);
+    filter.frequency.setValueAtTime(650, ctx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(110, ctx.currentTime + 0.18);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.11, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
 
     noise.connect(filter);
     filter.connect(gain);
@@ -120,13 +120,13 @@ class RetroSoundEngine {
   public playVictory() {
     const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, idx) => {
-      this.playTone(n, idx === notes.length - 1 ? 0.25 : 0.08, 'square', 0.08, idx * 0.085);
+      this.playTone(n, idx === notes.length - 1 ? 0.3 : 0.1, 'triangle', 0.075, idx * 0.075);
     });
   }
 
   public playMenuClick() {
-    this.playTone(392, 0.045, 'square', 0.045, 0);
+    this.playTone(420, 0.045, 'sine', 0.045, 0);
   }
 }
 
-export const soundFX = new RetroSoundEngine();
+export const soundFX = new ModernSoundEngine();
