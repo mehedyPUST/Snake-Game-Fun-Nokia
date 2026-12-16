@@ -630,7 +630,27 @@ async function bootstrap() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ noServer: true });
+  const VITE_HMR_PATH = '/__vite_hmr';
+
+  server.on('upgrade', (request, socket, head) => {
+    try {
+      const url = new URL(request.url || '/', 'http://localhost');
+      if (url.pathname === '/ws') {
+        wss.handleUpgrade(request, socket, head, (ws) => {
+          wss.emit('connection', ws, request);
+        });
+        return;
+      }
+      if (!IS_PROD && url.pathname === VITE_HMR_PATH) {
+        // Handled by Vite's own WebSocketServer listener attached to `server`
+        return;
+      }
+    } catch {
+      // Invalid upgrade URL; close socket below
+    }
+    socket.destroy();
+  });
 
   wss.on('connection', (ws) => {
     const session = getOrCreateSession();
@@ -659,8 +679,14 @@ async function bootstrap() {
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: disableHmr ? false : { server, path: VITE_HMR_PATH },
+        ws: { server, path: VITE_HMR_PATH },
+        watch: disableHmr ? null : {},
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
