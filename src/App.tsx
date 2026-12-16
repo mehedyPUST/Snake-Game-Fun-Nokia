@@ -5,6 +5,7 @@ import { ArcadeCanvas } from './components/ArcadeCanvas';
 import { Overlays } from './components/Overlays';
 import { TopHudBar } from './components/TopHudBar';
 import {
+  computeMegaStandings,
   computeResponsiveGrid,
   createInitialWorld,
   DEFAULT_GRID,
@@ -15,6 +16,7 @@ import {
   stepWorld,
 } from './engine/snakeEngine';
 import {
+  BluetoothDeviceInfo,
   Direction,
   DuelStats,
   EngineWorld,
@@ -22,20 +24,37 @@ import {
   GameState,
   GridSize,
   HighScoreEntry,
+  MegaStats,
+  NearbyRoomSummary,
+  RoomConfig,
+  RoomLobbyState,
+  SnakeSkinId,
 } from './types/game';
+import {
+  disconnectBluetoothDevice,
+  getConnectedBluetoothGamepad,
+  pairBluetoothDevice,
+  pollGamepadDirection,
+} from './utils/bluetooth';
+import { multiplayerClient } from './utils/multiplayerClient';
 import { soundFX } from './utils/sound';
 import {
   loadDuelStats,
   loadHighScores,
+  loadMegaStats,
+  loadPlayerProfile,
   loadPrefs,
   qualifiesForHighScore,
   saveDuelStats,
   saveHighScore,
+  saveMegaStats,
+  savePlayerProfile,
   savePrefs,
 } from './utils/storage';
 
 export default function App() {
   const initialPrefs = useRef(loadPrefs());
+  const initialProfile = useRef(loadPlayerProfile());
   const isOnline = useOnlineStatus();
 
   const [settings, setSettings] = useState<GameSettings>(initialPrefs.current.settings);
@@ -46,8 +65,23 @@ export default function App() {
 
   const [highScores, setHighScores] = useState<HighScoreEntry[]>(() => loadHighScores());
   const [duelStats, setDuelStats] = useState<DuelStats>(() => loadDuelStats());
+  const [megaStats, setMegaStats] = useState<MegaStats>(() => loadMegaStats());
   const [showLeaderboard, setShowLeaderboard] = useState<boolean>(false);
   const [scoreSaved, setScoreSaved] = useState<boolean>(false);
+
+  // Mega Royale & Bluetooth state
+  const [playerName, setPlayerName] = useState<string>(initialProfile.current.name);
+  const [playerSkin, setPlayerSkin] = useState<SnakeSkinId>(initialProfile.current.skin);
+  const [localPlayerId, setLocalPlayerId] = useState<string>('');
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [roomState, setRoomState] = useState<RoomLobbyState | null>(null);
+  const [nearbyRooms, setNearbyRooms] = useState<NearbyRoomSummary[]>([]);
+  const [roomError, setRoomError] = useState<string | null>(null);
+  const [bluetoothDevice, setBluetoothDevice] = useState<BluetoothDeviceInfo | null>(() =>
+    getConnectedBluetoothGamepad()
+  );
+  const [bluetoothStatusMsg, setBluetoothStatusMsg] = useState<string | null>(null);
+  const [bluetoothScanning, setBluetoothScanning] = useState<boolean>(false);
 
   const [p1Score, setP1Score] = useState<number>(0);
   const [p1Length, setP1Length] = useState<number>(4);
@@ -58,6 +92,14 @@ export default function App() {
   const [p2RoundWins, setP2RoundWins] = useState<number>(0);
   const [currentRound, setCurrentRound] = useState<number>(1);
   const [level, setLevel] = useState<number>(1);
+  const [megaRank, setMegaRank] = useState<number>(1);
+  const [megaTotal, setMegaTotal] = useState<number>(1);
+  const [megaAliveCount, setMegaAliveCount] = useState<number>(1);
+  const [megaTimeLeft, setMegaTimeLeft] = useState<number>(120);
+  const [localEliminatedInMega, setLocalEliminatedInMega] = useState<{
+    rank: number;
+    reason: string;
+  } | null>(null);
   const [frameTrigger, setFrameTrigger] = useState<number>(0);
 
   const gridSizeRef = useRef<GridSize>(DEFAULT_GRID);
@@ -65,16 +107,25 @@ export default function App() {
     createInitialWorld(initialPrefs.current.settings, DEFAULT_GRID)
   );
   const tickProgressRef = useRef<number>(1);
+  const lastServerTickAtRef = useRef<number>(performance.now());
   const settingsRef = useRef<GameSettings>(settings);
   const gameStateRef = useRef<GameState>(gameState);
+  const localPlayerIdRef = useRef<string>(localPlayerId);
   const p1WinsRef = useRef<number>(0);
   const p2WinsRef = useRef<number>(0);
   const duelStatsRef = useRef<DuelStats>(duelStats);
+  const megaStatsRef = useRef<MegaStats>(megaStats);
+  const megaRecordedForMatchRef = useRef<boolean>(false);
+  const lastGamepadDirRef = useRef<Direction | null>(null);
 
   useEffect(() => {
     settingsRef.current = settings;
     savePrefs({ muted, crtEnabled: false, settings });
   }, [settings, muted]);
+
+  useEffect(() => {
+    savePlayerProfile({ name: playerName, skin: playerSkin });
+  }, [playerName, playerSkin]);
 
   useEffect(() => {
     soundFX.setMuted(muted);
@@ -85,8 +136,16 @@ export default function App() {
   }, [gameState]);
 
   useEffect(() => {
+    localPlayerIdRef.current = localPlayerId;
+  }, [localPlayerId]);
+
+  useEffect(() => {
     duelStatsRef.current = duelStats;
   }, [duelStats]);
+
+  useEffect(() => {
+    megaStatsRef.current = megaStats;
+  }, [megaStats]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -96,8 +155,57 @@ export default function App() {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  // Listen for wireless Bluetooth gamepads
+  useEffect(() => {
+    const onGamepadConnected = () => {
+      const pad = getConnectedBluetoothGamepad();
+      if (pad) {
+        setBluetoothDevice(pad);
+        setBluetoothStatusMsg(`Wireless controller active: ${pad.name}`);
+      }
+    };
+    const onGamepadDisconnected = () => {
+      const pad = getConnectedBluetoothGamepad();
+      if (!pad) {
+        setBluetoothDevice((prev) => (prev?.kind === 'GAMEPAD' ? null : prev));
+      }
+    };
+    window.addEventListener('gamepadconnected', onGamepadConnected);
+    window.addEventListener('gamepaddisconnected', onGamepadDisconnected);
+    return () => {
+      window.removeEventListener('gamepadconnected', onGamepadConnected);
+      window.removeEventListener('gamepaddisconnected', onGamepadDisconnected);
+    };
+  }, []);
+
   const syncHudFromWorld = useCallback(() => {
     const w = worldRef.current;
+    if (settingsRef.current.mode === 'MEGA') {
+      const pid = localPlayerIdRef.current;
+      const standings = computeMegaStandings(w);
+      const localStanding = standings.find((s) => s.playerId === pid) ?? standings[0];
+      const aliveCount = w.snakes.filter((s) => s.alive).length;
+
+      setP1Score(localStanding?.score ?? 0);
+      setP1Length(localStanding?.length ?? 0);
+      setP1Apples(localStanding?.applesEaten ?? 0);
+      setMegaRank(localStanding?.rank ?? 1);
+      setMegaTotal(w.snakes.length);
+      setMegaAliveCount(aliveCount);
+
+      if (localStanding && !localStanding.alive && gameStateRef.current === 'PLAYING') {
+        setLocalEliminatedInMega({
+          rank: localStanding.rank,
+          reason: localStanding.deathReason || 'Eliminated',
+        });
+      } else {
+        setLocalEliminatedInMega(null);
+      }
+
+      setFrameTrigger((n) => n + 1);
+      return;
+    }
+
     const s1 = w.snakes[0];
     const s2 = w.snakes[1];
     const totalApples = w.snakes.reduce((acc, s) => acc + s.applesEaten, 0);
@@ -110,6 +218,108 @@ export default function App() {
     setLevel(getLevelNumber(totalApples));
     setFrameTrigger((n) => n + 1);
   }, []);
+
+  // Wire WebSocket Multiplayer Client
+  useEffect(() => {
+    multiplayerClient.setCallbacks({
+      onWelcome: (pid) => {
+        setLocalPlayerId(pid);
+        localPlayerIdRef.current = pid;
+      },
+      onConnectionChange: (connected) => {
+        setWsConnected(connected);
+      },
+      onNearbyRooms: (rooms) => {
+        setNearbyRooms(rooms);
+      },
+      onError: (msg) => {
+        setRoomError(msg);
+      },
+      onRoomState: (room) => {
+        setRoomError(null);
+        setRoomState(room);
+        setMegaTimeLeft(room.remainingSeconds);
+
+        setSettings((prev) => ({
+          ...prev,
+          mode: 'MEGA',
+          speed: room.config.speed,
+          walls: room.config.walls,
+          map: room.config.map,
+          megaSize: room.config.arenaSize,
+          megaDuration: room.config.durationSec,
+        }));
+
+        if (room.status === 'LOBBY') {
+          megaRecordedForMatchRef.current = false;
+          setLocalEliminatedInMega(null);
+          setGameState('LOBBY');
+        } else if (room.status === 'COUNTDOWN') {
+          megaRecordedForMatchRef.current = false;
+          setLocalEliminatedInMega(null);
+          setCountdownValue(room.countdownValue);
+          setGameState('COUNTDOWN');
+          soundFX.playCountdownTick(room.countdownValue === 0);
+        } else if (room.status === 'PLAYING') {
+          if (gameStateRef.current !== 'PLAYING') {
+            soundFX.playCountdownTick(true);
+          }
+          setGameState('PLAYING');
+        } else if (room.status === 'GAME_OVER') {
+          setGameState('GAME_OVER');
+          setLocalEliminatedInMega(null);
+          if (!megaRecordedForMatchRef.current && room.standings.length > 0) {
+            megaRecordedForMatchRef.current = true;
+            const myRow = room.standings.find((s) => s.playerId === localPlayerIdRef.current);
+            if (myRow) {
+              const cur = megaStatsRef.current;
+              const nextStats: MegaStats = {
+                firstPlace: cur.firstPlace + (myRow.rank === 1 ? 1 : 0),
+                secondPlace: cur.secondPlace + (myRow.rank === 2 ? 1 : 0),
+                thirdPlace: cur.thirdPlace + (myRow.rank === 3 ? 1 : 0),
+                matchesPlayed: cur.matchesPlayed + 1,
+              };
+              setMegaStats(nextStats);
+              saveMegaStats(nextStats);
+              if (myRow.rank <= 3) {
+                soundFX.playVictory();
+              }
+            }
+          }
+        }
+      },
+      onWorldState: (world, remainingSeconds, tickEvents) => {
+        worldRef.current = world;
+        lastServerTickAtRef.current = performance.now();
+        tickProgressRef.current = 0;
+        setMegaTimeLeft(remainingSeconds);
+
+        if (tickEvents.golden) soundFX.playGoldenEat();
+        else if (tickEvents.ate) soundFX.playEat(false);
+        if (tickEvents.crashed) soundFX.playCrash();
+
+        syncHudFromWorld();
+      },
+    });
+
+    multiplayerClient.connect().then(() => {
+      const params = new URLSearchParams(window.location.search);
+      const inviteRoom = params.get('room');
+      if (inviteRoom && inviteRoom.trim()) {
+        const cleanCode = inviteRoom.trim().toUpperCase();
+        setSettings((prev) => ({ ...prev, mode: 'MEGA' }));
+        multiplayerClient.joinRoom({
+          code: cleanCode,
+          name: initialProfile.current.name,
+          skin: initialProfile.current.skin,
+        });
+      }
+    }).catch(() => {});
+
+    return () => {
+      multiplayerClient.disconnect();
+    };
+  }, [syncHudFromWorld]);
 
   const handleContainerResize = useCallback(
     (width: number, height: number) => {
@@ -154,8 +364,9 @@ export default function App() {
     [syncHudFromWorld]
   );
 
+  // Local countdown for 1P / 2P (MEGA countdown is server-driven)
   useEffect(() => {
-    if (gameState !== 'COUNTDOWN') return;
+    if (gameState !== 'COUNTDOWN' || settings.mode === 'MEGA') return;
 
     const timer = window.setTimeout(() => {
       if (countdownValue > 1) {
@@ -171,8 +382,30 @@ export default function App() {
     }, 500);
 
     return () => window.clearTimeout(timer);
-  }, [gameState, countdownValue]);
+  }, [gameState, countdownValue, settings.mode]);
 
+  const handlePlayerTurn = useCallback((playerId: 1 | 2, dir: Direction) => {
+    if (gameStateRef.current !== 'PLAYING') return;
+
+    if (settingsRef.current.mode === 'MEGA') {
+      const localSnake = worldRef.current.snakes.find(
+        (s) => s.playerId === localPlayerIdRef.current
+      );
+      if (localSnake && queueSnakeTurn(localSnake, dir)) {
+        soundFX.playTurn();
+      }
+      multiplayerClient.sendTurn(dir);
+      return;
+    }
+
+    const snake = worldRef.current.snakes.find((s) => s.id === playerId);
+    if (!snake) return;
+    if (queueSnakeTurn(snake, dir)) {
+      soundFX.playTurn();
+    }
+  }, []);
+
+  // Main RAF loop: local 1P/2P simulation + MEGA interpolation + Bluetooth gamepad polling
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -184,8 +417,25 @@ export default function App() {
 
       const state = gameStateRef.current;
       const world = worldRef.current;
+      const mode = settingsRef.current.mode;
 
+      // Poll Bluetooth wireless controller if connected
       if (state === 'PLAYING') {
+        const padDir = pollGamepadDirection();
+        if (padDir && padDir !== lastGamepadDirRef.current) {
+          lastGamepadDirRef.current = padDir;
+          handlePlayerTurn(1, padDir);
+        } else if (!padDir) {
+          lastGamepadDirRef.current = null;
+        }
+      }
+
+      if (state === 'PLAYING' && mode === 'MEGA') {
+        const totalApples = world.snakes.reduce((acc, s) => acc + s.applesEaten, 0);
+        const tickMs = getTickIntervalMs(settingsRef.current.speed, totalApples);
+        const elapsed = now - lastServerTickAtRef.current;
+        tickProgressRef.current = Math.max(0, Math.min(1, elapsed / tickMs));
+      } else if (state === 'PLAYING') {
         accumulator += dt;
         const totalApples = world.snakes.reduce((acc, s) => acc + s.applesEaten, 0);
         const tickMs = getTickIntervalMs(settingsRef.current.speed, totalApples);
@@ -271,20 +521,12 @@ export default function App() {
 
     rafId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(rafId);
-  }, [syncHudFromWorld]);
-
-  const handlePlayerTurn = useCallback((playerId: 1 | 2, dir: Direction) => {
-    if (gameStateRef.current !== 'PLAYING') return;
-    const snake = worldRef.current.snakes.find((s) => s.id === playerId);
-    if (!snake) return;
-    if (queueSnakeTurn(snake, dir)) {
-      soundFX.playTurn();
-    }
-  }, []);
+  }, [handlePlayerTurn, syncHudFromWorld]);
 
   const handleChangeSettings = useCallback(
     (patch: Partial<GameSettings>) => {
       soundFX.playMenuClick();
+      setRoomError(null);
       setSettings((prev) => {
         const next = { ...prev, ...patch };
         if (gameStateRef.current === 'TITLE_MENU') {
@@ -294,11 +536,17 @@ export default function App() {
         }
         return next;
       });
+      if (patch.mode === 'MEGA') {
+        multiplayerClient.connect().then(() => {
+          multiplayerClient.requestNearbyRooms();
+        }).catch(() => {});
+      }
     },
     [syncHudFromWorld]
   );
 
   const handleTogglePause = useCallback(() => {
+    if (settingsRef.current.mode === 'MEGA') return;
     if (gameStateRef.current === 'PLAYING') {
       soundFX.playMenuClick();
       setGameState('PAUSED');
@@ -319,6 +567,12 @@ export default function App() {
   const handleOpenMenu = useCallback(() => {
     soundFX.playMenuClick();
     setShowLeaderboard(false);
+    setRoomError(null);
+    if (roomState) {
+      multiplayerClient.leaveRoom();
+      setRoomState(null);
+    }
+    setLocalEliminatedInMega(null);
     worldRef.current = createInitialWorld(settingsRef.current, gridSizeRef.current);
     tickProgressRef.current = 1;
     p1WinsRef.current = 0;
@@ -328,7 +582,97 @@ export default function App() {
     setCurrentRound(1);
     syncHudFromWorld();
     setGameState('TITLE_MENU');
-  }, [syncHudFromWorld]);
+    multiplayerClient.requestNearbyRooms();
+  }, [roomState, syncHudFromWorld]);
+
+  const handlePairBluetooth = useCallback(async () => {
+    soundFX.playMenuClick();
+    setBluetoothScanning(true);
+    setBluetoothStatusMsg(null);
+    try {
+      const dev = await pairBluetoothDevice(() => {
+        setBluetoothDevice(null);
+        setBluetoothStatusMsg('Bluetooth device disconnected.');
+        if (roomState) {
+          multiplayerClient.updateProfile({
+            name: playerName,
+            skin: playerSkin,
+            bluetoothLabel: undefined,
+          });
+        }
+      });
+      setBluetoothDevice(dev);
+      setBluetoothStatusMsg(`Connected to ${dev.name} via Bluetooth.`);
+      if (roomState) {
+        multiplayerClient.updateProfile({
+          name: playerName,
+          skin: playerSkin,
+          bluetoothLabel: dev.name,
+        });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Bluetooth pairing failed.';
+      setBluetoothStatusMsg(message);
+    } finally {
+      setBluetoothScanning(false);
+    }
+  }, [playerName, playerSkin, roomState]);
+
+  const handleDisconnectBluetooth = useCallback(() => {
+    soundFX.playMenuClick();
+    disconnectBluetoothDevice();
+    setBluetoothDevice(null);
+    setBluetoothStatusMsg('Bluetooth device unpaired.');
+    if (roomState) {
+      multiplayerClient.updateProfile({
+        name: playerName,
+        skin: playerSkin,
+        bluetoothLabel: undefined,
+      });
+    }
+  }, [playerName, playerSkin, roomState]);
+
+  const handleCreateMegaRoom = useCallback(async () => {
+    soundFX.playMenuClick();
+    setRoomError(null);
+    try {
+      await multiplayerClient.connect();
+      multiplayerClient.createRoom({
+        name: playerName.trim() || 'Host',
+        skin: playerSkin,
+        bluetoothLabel: bluetoothDevice?.name,
+        config: {
+          arenaSize: settings.megaSize,
+          speed: settings.speed,
+          walls: settings.walls,
+          map: settings.map,
+          durationSec: settings.megaDuration,
+          botCount: 3,
+        },
+      });
+    } catch {
+      setRoomError('Unable to reach multiplayer arena server.');
+    }
+  }, [playerName, playerSkin, bluetoothDevice, settings]);
+
+  const handleJoinMegaRoom = useCallback(
+    async (code: string) => {
+      soundFX.playMenuClick();
+      setRoomError(null);
+      try {
+        await multiplayerClient.connect();
+        multiplayerClient.joinRoom({
+          code,
+          name: playerName.trim() || 'Viper',
+          skin: playerSkin,
+          bluetoothLabel: bluetoothDevice?.name,
+        });
+      } catch {
+        setRoomError('Unable to reach multiplayer arena server.');
+      }
+    },
+    [playerName, playerSkin, bluetoothDevice]
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -352,7 +696,7 @@ export default function App() {
         e.preventDefault();
       }
 
-      if (key === ' ' || lower === 'p' || key === 'Escape') {
+      if (mode !== 'MEGA' && (key === ' ' || lower === 'p' || key === 'Escape')) {
         if (state === 'PLAYING') {
           setGameState('PAUSED');
           soundFX.playMenuClick();
@@ -366,7 +710,7 @@ export default function App() {
       }
 
       if (key === 'Enter' || key === ' ') {
-        if (state === 'TITLE_MENU' && !showLeaderboard) {
+        if (state === 'TITLE_MENU' && !showLeaderboard && mode !== 'MEGA') {
           soundFX.playMenuClick();
           beginRound(settingsRef.current, true);
           return;
@@ -378,6 +722,7 @@ export default function App() {
         }
         if (
           state === 'GAME_OVER' &&
+          mode !== 'MEGA' &&
           !(mode === '1P' && qualifiesForHighScore(p1Score, highScores) && !scoreSaved)
         ) {
           soundFX.playMenuClick();
@@ -393,7 +738,7 @@ export default function App() {
       else if (lower === 'a') handlePlayerTurn(1, 'LEFT');
       else if (lower === 'd') handlePlayerTurn(1, 'RIGHT');
 
-      const arrowTarget: 1 | 2 = mode === '1P' ? 1 : 2;
+      const arrowTarget: 1 | 2 = mode === '2P' ? 2 : 1;
       if (key === 'ArrowUp') handlePlayerTurn(arrowTarget, 'UP');
       else if (key === 'ArrowDown') handlePlayerTurn(arrowTarget, 'DOWN');
       else if (key === 'ArrowLeft') handlePlayerTurn(arrowTarget, 'LEFT');
@@ -442,6 +787,12 @@ export default function App() {
         bestScore={bestScore}
         muted={muted}
         isFullscreen={isFullscreen}
+        bluetoothDevice={bluetoothDevice}
+        megaRank={megaRank}
+        megaTotal={megaTotal}
+        megaAliveCount={megaAliveCount}
+        megaTimeLeft={megaTimeLeft}
+        megaRoomCode={roomState?.code ?? null}
         onToggleMute={() => setMuted((m) => !m)}
         onToggleFullscreen={handleToggleFullscreen}
         onTogglePause={handleTogglePause}
@@ -459,6 +810,7 @@ export default function App() {
           settings={settings}
           gameState={gameState}
           frameTrigger={frameTrigger}
+          localPlayerId={localPlayerId}
           onSwipeTurn={handlePlayerTurn}
           onContainerResize={handleContainerResize}
         />
@@ -476,9 +828,68 @@ export default function App() {
           p2RoundWins={p2RoundWins}
           highScores={highScores}
           duelStats={duelStats}
+          megaStats={megaStats}
           showLeaderboard={showLeaderboard}
           qualifiesHighScore={qualifies}
           scoreSaved={scoreSaved}
+          playerName={playerName}
+          playerSkin={playerSkin}
+          localPlayerId={localPlayerId}
+          bluetoothDevice={bluetoothDevice}
+          bluetoothStatusMsg={bluetoothStatusMsg}
+          bluetoothScanning={bluetoothScanning}
+          roomState={roomState}
+          nearbyRooms={nearbyRooms}
+          roomError={roomError}
+          wsConnected={wsConnected}
+          localEliminatedInMega={localEliminatedInMega}
+          onChangePlayerName={(name) => {
+            setPlayerName(name);
+            if (roomState) {
+              multiplayerClient.updateProfile({
+                name,
+                skin: playerSkin,
+                bluetoothLabel: bluetoothDevice?.name,
+              });
+            }
+          }}
+          onChangePlayerSkin={(skin) => {
+            soundFX.playMenuClick();
+            setPlayerSkin(skin);
+            if (roomState) {
+              multiplayerClient.updateProfile({
+                name: playerName,
+                skin,
+                bluetoothLabel: bluetoothDevice?.name,
+              });
+            }
+          }}
+          onPairBluetooth={handlePairBluetooth}
+          onDisconnectBluetooth={handleDisconnectBluetooth}
+          onRefreshRooms={() => {
+            soundFX.playMenuClick();
+            multiplayerClient.requestNearbyRooms();
+          }}
+          onCreateMegaRoom={handleCreateMegaRoom}
+          onJoinMegaRoom={handleJoinMegaRoom}
+          onLeaveMegaRoom={handleOpenMenu}
+          onToggleReady={() => {
+            soundFX.playMenuClick();
+            multiplayerClient.toggleReady();
+          }}
+          onUpdateRoomConfig={(patch) => {
+            soundFX.playMenuClick();
+            multiplayerClient.updateConfig(patch);
+          }}
+          onStartMegaMatch={() => {
+            soundFX.playMenuClick();
+            setRoomError(null);
+            multiplayerClient.startMatch();
+          }}
+          onReturnToLobby={() => {
+            soundFX.playMenuClick();
+            multiplayerClient.returnToLobby();
+          }}
           onCloseLeaderboard={() => setShowLeaderboard(false)}
           onChangeSettings={handleChangeSettings}
           onStartGame={() => {

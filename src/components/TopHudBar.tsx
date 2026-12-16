@@ -1,6 +1,16 @@
 import React from 'react';
-import { Maximize, Minimize, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react';
-import { GameSettings, GameState } from '../types/game';
+import {
+  Bluetooth,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  RotateCcw,
+  Trophy,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { BluetoothDeviceInfo, GameSettings, GameState } from '../types/game';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopHudBarProps {
@@ -17,11 +27,24 @@ interface TopHudBarProps {
   bestScore: number;
   muted: boolean;
   isFullscreen: boolean;
+  bluetoothDevice: BluetoothDeviceInfo | null;
+  megaRank: number;
+  megaTotal: number;
+  megaAliveCount: number;
+  megaTimeLeft: number;
+  megaRoomCode: string | null;
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
   onTogglePause: () => void;
   onOpenMenu: () => void;
   onOpenLeaderboard: () => void;
+}
+
+function formatClock(totalSec: number): string {
+  const s = Math.max(0, Math.floor(totalSec));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 export const TopHudBar: React.FC<TopHudBarProps> = ({
@@ -37,6 +60,12 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
   bestScore,
   muted,
   isFullscreen,
+  bluetoothDevice,
+  megaRank,
+  megaTotal,
+  megaAliveCount,
+  megaTimeLeft,
+  megaRoomCode,
   onToggleMute,
   onToggleFullscreen,
   onTogglePause,
@@ -65,7 +94,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
         Viper Grid
       </button>
 
-      {/* Zone 2: Live Compact Telemetry (1P or 2P) */}
+      {/* Zone 2: Live Compact Telemetry (1P, 2P, or MEGA) */}
       {settings.mode === '1P' ? (
         <div className="flex items-center gap-3 sm:gap-5 text-xs sm:text-sm min-w-0">
           <div className="flex items-baseline gap-2">
@@ -87,9 +116,8 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             Best {bestScore}
           </span>
         </div>
-      ) : (
+      ) : settings.mode === '2P' ? (
         <div className="flex items-center gap-2.5 sm:gap-5 min-w-0">
-          {/* P1 */}
           <div className="flex items-center gap-2">
             <span
               className={`w-2.5 h-2.5 rounded-xs shrink-0 ${
@@ -121,7 +149,6 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             R{currentRound}
           </span>
 
-          {/* P2 */}
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-0.5" aria-label={`P2 wins ${p2RoundWins}`}>
               {Array.from({ length: settings.matchTarget }).map((_, idx) => (
@@ -149,10 +176,44 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             />
           </div>
         </div>
+      ) : (
+        <div className="flex items-center gap-2.5 sm:gap-4 text-xs sm:text-sm min-w-0">
+          {megaRoomCode && (
+            <span className="font-mono text-xs font-semibold text-sky-300 hidden sm:inline">
+              Room {megaRoomCode}
+            </span>
+          )}
+          <span className="opacity-30 hidden sm:inline" aria-hidden="true">·</span>
+          <span className="font-display font-bold text-sm sm:text-base tabular-nums text-amber-300 whitespace-nowrap">
+            Rank #{megaRank || 1}/{megaTotal || 1}
+          </span>
+          <span className="opacity-30" aria-hidden="true">·</span>
+          <span className="font-mono text-xs tabular-nums whitespace-nowrap">
+            {p1Score} pts
+          </span>
+          <span className="opacity-30 hidden md:inline" aria-hidden="true">·</span>
+          <span className="font-mono text-xs opacity-80 tabular-nums hidden md:inline whitespace-nowrap">
+            Alive {megaAliveCount}/{megaTotal}
+          </span>
+          <span className="opacity-30" aria-hidden="true">·</span>
+          <span className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+            {formatClock(megaTimeLeft)}
+          </span>
+        </div>
       )}
 
       {/* Zone 3: Compact Utility & Match Controls */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {bluetoothDevice?.connected && (
+          <span
+            className="hidden lg:inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-sky-300 bg-sky-500/10 border border-sky-400/25 rounded-md whitespace-nowrap"
+            title={`Bluetooth Paired: ${bluetoothDevice.name}`}
+          >
+            <Bluetooth className="w-3 h-3" />
+            <span className="max-w-[90px] truncate">{bluetoothDevice.name}</span>
+          </span>
+        )}
+
         {!inActiveMatch && (
           <PWAInstallButton variant="header" isNokiaClassic={isNokiaClassic} />
         )}
@@ -188,35 +249,35 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
         </button>
 
-        {inActiveMatch && (
-          <>
-            <button
-              type="button"
-              onClick={onTogglePause}
-              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-[#0B0E16] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {gameState === 'PAUSED' ? (
-                <>
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span className="hidden sm:inline">Resume</span>
-                </>
-              ) : (
-                <>
-                  <Pause className="w-3.5 h-3.5 fill-current" />
-                  <span className="hidden sm:inline">Pause</span>
-                </>
-              )}
-            </button>
+        {inActiveMatch && settings.mode !== 'MEGA' && (
+          <button
+            type="button"
+            onClick={onTogglePause}
+            className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 text-xs font-semibold bg-amber-400 hover:bg-amber-300 text-[#0B0E16] rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {gameState === 'PAUSED' ? (
+              <>
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span className="hidden sm:inline">Resume</span>
+              </>
+            ) : (
+              <>
+                <Pause className="w-3.5 h-3.5 fill-current" />
+                <span className="hidden sm:inline">Pause</span>
+              </>
+            )}
+          </button>
+        )}
 
-            <button
-              type="button"
-              onClick={onOpenMenu}
-              className={`inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase}`}
-              title="Main Menu"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          </>
+        {inActiveMatch && (
+          <button
+            type="button"
+            onClick={onOpenMenu}
+            className={`inline-flex items-center justify-center p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase}`}
+            title="Leave Match / Main Menu"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
         )}
       </div>
     </header>

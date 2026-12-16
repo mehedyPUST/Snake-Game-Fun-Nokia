@@ -1,0 +1,536 @@
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { WebSocket, WebSocketServer } from 'ws';
+import {
+  computeMegaStandings,
+  createMegaWorld,
+  getTickIntervalMs,
+  pickBotDirection,
+  queueSnakeTurn,
+  stepVisualEffects,
+  stepWorld,
+} from './src/engine/snakeEngine.ts';
+import type {
+  Direction,
+  EngineWorld,
+  GameSettings,
+  MegaStanding,
+  NearbyRoomSummary,
+  RoomConfig,
+  RoomLobbyState,
+  RoomParticipant,
+  SnakeSkinId,
+} from './src/types/game.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+interface ClientSession {
+  playerId: string;
+  ws: WebSocket;
+  roomCode: string | null;
+}
+
+interface RoomInstance {
+  code: string;
+  hostId: string;
+  status: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER';
+  countdownValue: number;
+  remainingSeconds: number;
+  matchEndTimestamp: number;
+  config: RoomConfig;
+  participants: RoomParticipant[];
+  world: EngineWorld | null;
+  standings: MegaStanding[];
+  countdownTimer: ReturnType<typeof setTimeout> | null;
+  tickTimer: ReturnType<typeof setTimeout> | null;
+}
+
+const rooms = new Map<string, RoomInstance>();
+const clients = new Map<WebSocket, ClientSession>();
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let attempt = 0; attempt < 30; attempt++) {
+    let code = '';
+    for (let i = 0; i < 4; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    if (!rooms.has(code)) return code;
+  }
+  return Math.random().toString(36).slice(2, 6).toUpperCase();
+}
+
+function sendJson(ws: WebSocket, payload: object) {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function getNearbyRooms(): NearbyRoomSummary[] {
+  const list: NearbyRoomSummary[] = [];
+  for (const room of rooms.values()) {
+    if (room.participants.length === 0) continue;
+    const host = room.participants.find((p) => p.playerId === room.hostId) ?? room.participants[0];
+    list.push({
+      code: room.code,
+      hostName: host?.name || 'Host',
+      playerCount: room.participants.length,
+      maxPlayers: 8,
+      arenaSize: room.config.arenaSize,
+      status: room.status,
+    });
+  }
+  return list.slice(0, 12);
+}
+
+function broadcastNearbyRooms() {
+  const summary = getNearbyRooms();
+  for (const session of clients.values()) {
+    if (!session.roomCode) {
+      sendJson(session.ws, { type: 'nearby:rooms', rooms: summary });
+    }
+  }
+}
+
+function toLobbyState(room: RoomInstance): RoomLobbyState {
+  return {
+    code: room.code,
+    hostId: room.hostId,
+    status: room.status,
+    countdownValue: room.countdownValue,
+    remainingSeconds: room.remainingSeconds,
+    config: room.config,
+    participants: room.participants,
+    standings: room.standings,
+  };
+}
+
+function broadcastRoomState(room: RoomInstance) {
+  const state = toLobbyState(room);
+  for (const session of clients.values()) {
+    if (session.roomCode === room.code) {
+      sendJson(session.ws, { type: 'room:state', room: state });
+    }
+  }
+}
+
+function clearRoomTimers(room: RoomInstance) {
+  if (room.countdownTimer) {
+    clearTimeout(room.countdownTimer);
+    room.countdownTimer = null;
+  }
+  if (room.tickTimer) {
+    clearTimeout(room.tickTimer);
+    room.tickTimer = null;
+  }
+}
+
+function finishMatch(room: RoomInstance, reason?: string) {
+  clearRoomTimers(room);
+  room.status = 'GAME_OVER';
+  if (room.world) {
+    if (reason) {
+      room.world.roundOutcome = {
+        winner: room.world.roundOutcome.winner,
+        reason,
+      };
+    }
+    room.standings = computeMegaStandings(room.world);
+    if (room.standings[0] && !reason) {
+      room.world.roundOutcome = {
+        winner: room.standings[0].snakeId,
+        reason: `${room.standings[0].name} claims 1st Place!`,
+      };
+    }
+    for (const session of clients.values()) {
+      if (session.roomCode === room.code) {
+        sendJson(session.ws, {
+          type: 'world:state',
+          world: room.world,
+          remainingSeconds: room.remainingSeconds,
+          tickEvents: { ate: false, golden: false, crashed: false },
+        });
+      }
+    }
+  }
+  broadcastRoomState(room);
+  broadcastNearbyRooms();
+}
+
+function scheduleServerTick(room: RoomInstance) {
+  if (room.status !== 'PLAYING' || !room.world) return;
+
+  const world = room.world;
+  const totalApples = world.snakes.reduce((acc, s) => acc + s.applesEaten, 0);
+  const tickMs = getTickIntervalMs(room.config.speed, totalApples);
+
+  room.tickTimer = setTimeout(() => {
+    if (room.status !== 'PLAYING' || !room.world) return;
+
+    // Bot AI decisions
+    for (const snake of world.snakes) {
+      if (snake.isBot && snake.alive) {
+        const botDir = pickBotDirection(world, snake, room.config.walls);
+        if (botDir) {
+          queueSnakeTurn(snake, botDir);
+        }
+      }
+    }
+
+    const megaSettings: GameSettings = {
+      mode: 'MEGA',
+      speed: room.config.speed,
+      walls: room.config.walls,
+      map: room.config.map,
+      matchTarget: 1,
+      theme: 'NOKIA_CLASSIC',
+      megaSize: room.config.arenaSize,
+      megaDuration: room.config.durationSec,
+    };
+
+    const events = stepWorld(world, megaSettings);
+    stepVisualEffects(world);
+
+    const now = Date.now();
+    room.remainingSeconds = Math.max(0, Math.ceil((room.matchEndTimestamp - now) / 1000));
+
+    const ate = events.ateAppleBy.length > 0;
+    const golden = events.ateGoldenBy.length > 0;
+
+    if (events.roundEnded || room.remainingSeconds <= 0) {
+      const endReason =
+        room.remainingSeconds <= 0
+          ? 'Time Expired · Final Standings Locked'
+          : world.roundOutcome.reason;
+      finishMatch(room, endReason);
+      return;
+    }
+
+    for (const session of clients.values()) {
+      if (session.roomCode === room.code) {
+        sendJson(session.ws, {
+          type: 'world:state',
+          world,
+          remainingSeconds: room.remainingSeconds,
+          tickEvents: { ate, golden, crashed: events.crashed },
+        });
+      }
+    }
+
+    scheduleServerTick(room);
+  }, tickMs);
+}
+
+function startCountdown(room: RoomInstance) {
+  clearRoomTimers(room);
+  room.status = 'COUNTDOWN';
+  room.countdownValue = 3;
+  room.remainingSeconds = room.config.durationSec;
+  room.standings = [];
+  room.world = createMegaWorld(room.participants, room.config);
+
+  for (const session of clients.values()) {
+    if (session.roomCode === room.code) {
+      sendJson(session.ws, {
+        type: 'world:state',
+        world: room.world,
+        remainingSeconds: room.remainingSeconds,
+        tickEvents: { ate: false, golden: false, crashed: false },
+      });
+    }
+  }
+  broadcastRoomState(room);
+  broadcastNearbyRooms();
+
+  const advance = () => {
+    if (room.status !== 'COUNTDOWN') return;
+    if (room.countdownValue > 1) {
+      room.countdownValue -= 1;
+      broadcastRoomState(room);
+      room.countdownTimer = setTimeout(advance, 650);
+    } else {
+      room.countdownValue = 0;
+      room.status = 'PLAYING';
+      room.matchEndTimestamp = Date.now() + room.config.durationSec * 1000;
+      broadcastRoomState(room);
+      scheduleServerTick(room);
+    }
+  };
+
+  room.countdownTimer = setTimeout(advance, 650);
+}
+
+function removePlayerFromRoom(session: ClientSession) {
+  if (!session.roomCode) return;
+  const room = rooms.get(session.roomCode);
+  session.roomCode = null;
+  if (!room) return;
+
+  room.participants = room.participants.filter((p) => p.playerId !== session.playerId);
+  if (room.participants.length === 0) {
+    clearRoomTimers(room);
+    rooms.delete(room.code);
+    broadcastNearbyRooms();
+    return;
+  }
+
+  if (room.hostId === session.playerId) {
+    room.hostId = room.participants[0].playerId;
+    room.participants[0].isHost = true;
+  }
+
+  // If in active match, mark disconnected player's snake as eliminated
+  if (room.world && (room.status === 'PLAYING' || room.status === 'COUNTDOWN')) {
+    const snake = room.world.snakes.find((s) => s.playerId === session.playerId);
+    if (snake && snake.alive) {
+      snake.alive = false;
+      snake.deathReason = 'Disconnected';
+      snake.eliminatedAtTick = room.world.tick;
+    }
+  }
+
+  broadcastRoomState(room);
+  broadcastNearbyRooms();
+}
+
+async function bootstrap() {
+  const app = express();
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, activeRooms: rooms.size });
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    const playerId = `p-${Math.random().toString(36).slice(2, 10)}`;
+    const session: ClientSession = { playerId, ws, roomCode: null };
+    clients.set(ws, session);
+
+    sendJson(ws, { type: 'welcome', playerId });
+    sendJson(ws, { type: 'nearby:rooms', rooms: getNearbyRooms() });
+
+    ws.on('message', (raw) => {
+      let msg: Record<string, unknown>;
+      try {
+        msg = JSON.parse(raw.toString()) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+
+      const type = String(msg.type || '');
+
+      if (type === 'list_rooms') {
+        sendJson(ws, { type: 'nearby:rooms', rooms: getNearbyRooms() });
+        return;
+      }
+
+      if (type === 'create_room') {
+        removePlayerFromRoom(session);
+        const code = generateRoomCode();
+        const name = String(msg.name || 'Host').trim().slice(0, 14) || 'Host';
+        const skin = (msg.skin as SnakeSkinId) || 'LIME';
+        const bluetoothLabel = msg.bluetoothLabel ? String(msg.bluetoothLabel).slice(0, 28) : undefined;
+        const incomingCfg = (msg.config || {}) as Partial<RoomConfig>;
+
+        const config: RoomConfig = {
+          arenaSize: incomingCfg.arenaSize || 'MASSIVE',
+          speed: incomingCfg.speed || 'ARCADE',
+          walls: incomingCfg.walls || 'SOLID',
+          map: incomingCfg.map || 'PILLARS',
+          durationSec: incomingCfg.durationSec || 120,
+          botCount: typeof incomingCfg.botCount === 'number' ? Math.max(0, Math.min(6, incomingCfg.botCount)) : 3,
+        };
+
+        const room: RoomInstance = {
+          code,
+          hostId: playerId,
+          status: 'LOBBY',
+          countdownValue: 3,
+          remainingSeconds: config.durationSec,
+          matchEndTimestamp: 0,
+          config,
+          participants: [
+            {
+              playerId,
+              name,
+              skin,
+              ready: true,
+              isHost: true,
+              bluetoothLabel,
+            },
+          ],
+          world: null,
+          standings: [],
+          countdownTimer: null,
+          tickTimer: null,
+        };
+
+        rooms.set(code, room);
+        session.roomCode = code;
+        broadcastRoomState(room);
+        broadcastNearbyRooms();
+        return;
+      }
+
+      if (type === 'join_room') {
+        const code = String(msg.code || '').trim().toUpperCase();
+        const room = rooms.get(code);
+        if (!room) {
+          sendJson(ws, { type: 'error', message: `Room "${code}" not found.` });
+          return;
+        }
+        if (room.status !== 'LOBBY') {
+          sendJson(ws, { type: 'error', message: `Room ${code} is already in a match.` });
+          return;
+        }
+        if (room.participants.length >= 8) {
+          sendJson(ws, { type: 'error', message: `Room ${code} is full (8/8 players).` });
+          return;
+        }
+
+        removePlayerFromRoom(session);
+        const name = String(msg.name || `Viper ${room.participants.length + 1}`).trim().slice(0, 14);
+        const skin = (msg.skin as SnakeSkinId) || 'AZURE';
+        const bluetoothLabel = msg.bluetoothLabel ? String(msg.bluetoothLabel).slice(0, 28) : undefined;
+
+        room.participants.push({
+          playerId,
+          name,
+          skin,
+          ready: true,
+          isHost: false,
+          bluetoothLabel,
+        });
+        session.roomCode = code;
+        broadcastRoomState(room);
+        broadcastNearbyRooms();
+        return;
+      }
+
+      if (type === 'leave_room') {
+        removePlayerFromRoom(session);
+        sendJson(ws, { type: 'nearby:rooms', rooms: getNearbyRooms() });
+        return;
+      }
+
+      if (!session.roomCode) return;
+      const room = rooms.get(session.roomCode);
+      if (!room) return;
+
+      if (type === 'update_profile') {
+        const participant = room.participants.find((p) => p.playerId === playerId);
+        if (!participant) return;
+        if (typeof msg.name === 'string' && msg.name.trim()) {
+          participant.name = msg.name.trim().slice(0, 14);
+        }
+        if (typeof msg.skin === 'string') {
+          participant.skin = msg.skin as SnakeSkinId;
+        }
+        participant.bluetoothLabel = msg.bluetoothLabel
+          ? String(msg.bluetoothLabel).slice(0, 28)
+          : undefined;
+        broadcastRoomState(room);
+        return;
+      }
+
+      if (type === 'toggle_ready') {
+        const participant = room.participants.find((p) => p.playerId === playerId);
+        if (participant && room.status === 'LOBBY') {
+          participant.ready = !participant.ready;
+          broadcastRoomState(room);
+        }
+        return;
+      }
+
+      if (type === 'update_config') {
+        if (room.hostId !== playerId || room.status !== 'LOBBY') return;
+        const patch = (msg.config || {}) as Partial<RoomConfig>;
+        room.config = {
+          ...room.config,
+          ...patch,
+          botCount:
+            typeof patch.botCount === 'number'
+              ? Math.max(0, Math.min(7, patch.botCount))
+              : room.config.botCount,
+        };
+        room.remainingSeconds = room.config.durationSec;
+        broadcastRoomState(room);
+        broadcastNearbyRooms();
+        return;
+      }
+
+      if (type === 'start_match') {
+        if (room.hostId !== playerId) return;
+        const totalSnakes = room.participants.length + room.config.botCount;
+        if (totalSnakes < 2) {
+          sendJson(ws, {
+            type: 'error',
+            message: 'Add at least 1 rival player or bot so 1st / 2nd / 3rd rankings can compete.',
+          });
+          return;
+        }
+        startCountdown(room);
+        return;
+      }
+
+      if (type === 'return_to_lobby') {
+        if (room.hostId !== playerId) return;
+        clearRoomTimers(room);
+        room.status = 'LOBBY';
+        room.world = null;
+        room.standings = [];
+        room.remainingSeconds = room.config.durationSec;
+        broadcastRoomState(room);
+        broadcastNearbyRooms();
+        return;
+      }
+
+      if (type === 'turn') {
+        if (room.status !== 'PLAYING' || !room.world) return;
+        const dir = msg.dir as Direction;
+        if (dir !== 'UP' && dir !== 'DOWN' && dir !== 'LEFT' && dir !== 'RIGHT') return;
+        const snake = room.world.snakes.find((s) => s.playerId === playerId);
+        if (snake) {
+          queueSnakeTurn(snake, dir);
+        }
+      }
+    });
+
+    ws.on('close', () => {
+      removePlayerFromRoom(session);
+      clients.delete(ws);
+    });
+  });
+
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Viper Grid server running at http://0.0.0.0:${PORT}`);
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error('Failed to start Viper Grid server:', err);
+  process.exit(1);
+});

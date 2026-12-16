@@ -1,13 +1,26 @@
-import { DuelStats, GameSettings, HighScoreEntry } from '../types/game';
+import {
+  DuelStats,
+  GameSettings,
+  HighScoreEntry,
+  MegaStats,
+  SnakeSkinId,
+} from '../types/game';
 
 const HIGH_SCORES_KEY = 'viper_grid_high_scores_v1';
 const PREFS_KEY = 'viper_grid_prefs_v1';
 const DUEL_STATS_KEY = 'viper_grid_duel_stats_v1';
+const MEGA_STATS_KEY = 'viper_grid_mega_stats_v1';
+const PROFILE_KEY = 'viper_grid_profile_v1';
 
 export interface UserPrefs {
   muted: boolean;
   crtEnabled: boolean;
   settings: GameSettings;
+}
+
+export interface PlayerProfile {
+  name: string;
+  skin: SnakeSkinId;
 }
 
 const DEFAULT_HIGH_SCORES: HighScoreEntry[] = [
@@ -25,6 +38,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   map: 'OPEN',
   matchTarget: 3,
   theme: 'NOKIA_CLASSIC',
+  megaSize: 'MASSIVE',
+  megaDuration: 120,
 };
 
 export function loadHighScores(): HighScoreEntry[] {
@@ -118,6 +133,57 @@ export function loadDuelStats(): DuelStats {
 export function saveDuelStats(stats: DuelStats): void {
   try {
     localStorage.setItem(DUEL_STATS_KEY, JSON.stringify(stats));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadMegaStats(): MegaStats {
+  try {
+    const raw = localStorage.getItem(MEGA_STATS_KEY);
+    if (!raw) return { firstPlace: 0, secondPlace: 0, thirdPlace: 0, matchesPlayed: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      firstPlace: Number(parsed.firstPlace) || 0,
+      secondPlace: Number(parsed.secondPlace) || 0,
+      thirdPlace: Number(parsed.thirdPlace) || 0,
+      matchesPlayed: Number(parsed.matchesPlayed) || 0,
+    };
+  } catch {
+    return { firstPlace: 0, secondPlace: 0, thirdPlace: 0, matchesPlayed: 0 };
+  }
+}
+
+export function saveMegaStats(stats: MegaStats): void {
+  try {
+    localStorage.setItem(MEGA_STATS_KEY, JSON.stringify(stats));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadPlayerProfile(): PlayerProfile {
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY);
+    if (!raw) {
+      return {
+        name: `Viper-${Math.floor(10 + Math.random() * 89)}`,
+        skin: 'LIME',
+      };
+    }
+    const parsed = JSON.parse(raw);
+    return {
+      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim().slice(0, 14) : 'Viper',
+      skin: parsed.skin || 'LIME',
+    };
+  } catch {
+    return { name: 'Viper', skin: 'LIME' };
+  }
+}
+
+export function savePlayerProfile(profile: PlayerProfile): void {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   } catch {
     // Ignore storage errors
   }

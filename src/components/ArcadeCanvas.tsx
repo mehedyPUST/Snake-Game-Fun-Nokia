@@ -6,7 +6,9 @@ import {
   GameSettings,
   GameState,
   Point,
+  SnakeSkinId,
 } from '../types/game';
+import { computeMegaStandings } from '../engine/snakeEngine';
 
 interface ArcadeCanvasProps {
   worldRef: React.MutableRefObject<EngineWorld>;
@@ -14,6 +16,7 @@ interface ArcadeCanvasProps {
   settings: GameSettings;
   gameState: GameState;
   frameTrigger: number;
+  localPlayerId?: string;
   onSwipeTurn: (player: 1 | 2, dir: Direction) => void;
   onContainerResize: (width: number, height: number) => void;
 }
@@ -50,6 +53,7 @@ interface SnakeThemeColors {
   irisOuter: string;
   irisInner: string;
   rippleRgb: string;
+  minimapColor: string;
 }
 
 interface DisplayPalette {
@@ -69,34 +73,127 @@ interface DisplayPalette {
   popupBg: string;
 }
 
-const GREEN_CARTOON_SNAKE: SnakeThemeColors = {
-  dorsalTop: '#9BE824',
-  dorsalMid: '#5BB805',
-  dorsalBottom: '#2B6E00',
-  bellyLight: '#ECFA52',
-  bellyDark: '#A8D916',
-  bellyStripe: 'rgba(63, 118, 8, 0.55)',
-  spotColor: 'rgba(15, 40, 2, 0.78)',
-  snoutLight: '#D4F542',
-  snoutMid: '#7CD113',
-  irisOuter: '#7C2D12',
-  irisInner: '#D97706',
-  rippleRgb: '34, 139, 34',
-};
-
-const AZURE_CARTOON_SNAKE: SnakeThemeColors = {
-  dorsalTop: '#67E8F9',
-  dorsalMid: '#0284C7',
-  dorsalBottom: '#0C4A6E',
-  bellyLight: '#FEF08A',
-  bellyDark: '#FACC15',
-  bellyStripe: 'rgba(161, 98, 7, 0.5)',
-  spotColor: 'rgba(8, 47, 73, 0.8)',
-  snoutLight: '#7DD3FC',
-  snoutMid: '#0EA5E9',
-  irisOuter: '#9A3412',
-  irisInner: '#F59E0B',
-  rippleRgb: '2, 132, 199',
+const SNAKE_SKINS: Record<SnakeSkinId, SnakeThemeColors> = {
+  LIME: {
+    dorsalTop: '#9BE824',
+    dorsalMid: '#5BB805',
+    dorsalBottom: '#2B6E00',
+    bellyLight: '#ECFA52',
+    bellyDark: '#A8D916',
+    bellyStripe: 'rgba(63, 118, 8, 0.55)',
+    spotColor: 'rgba(15, 40, 2, 0.78)',
+    snoutLight: '#D4F542',
+    snoutMid: '#7CD113',
+    irisOuter: '#7C2D12',
+    irisInner: '#D97706',
+    rippleRgb: '34, 139, 34',
+    minimapColor: '#84CC16',
+  },
+  AZURE: {
+    dorsalTop: '#67E8F9',
+    dorsalMid: '#0284C7',
+    dorsalBottom: '#0C4A6E',
+    bellyLight: '#FEF08A',
+    bellyDark: '#FACC15',
+    bellyStripe: 'rgba(161, 98, 7, 0.5)',
+    spotColor: 'rgba(8, 47, 73, 0.8)',
+    snoutLight: '#7DD3FC',
+    snoutMid: '#0EA5E9',
+    irisOuter: '#9A3412',
+    irisInner: '#F59E0B',
+    rippleRgb: '2, 132, 199',
+    minimapColor: '#38BDF8',
+  },
+  CRIMSON: {
+    dorsalTop: '#FDA4AF',
+    dorsalMid: '#E11D48',
+    dorsalBottom: '#881337',
+    bellyLight: '#FDE68A',
+    bellyDark: '#F59E0B',
+    bellyStripe: 'rgba(120, 53, 15, 0.5)',
+    spotColor: 'rgba(76, 5, 25, 0.78)',
+    snoutLight: '#FB7185',
+    snoutMid: '#F43F5E',
+    irisOuter: '#451A03',
+    irisInner: '#FBBF24',
+    rippleRgb: '225, 29, 72',
+    minimapColor: '#FB7185',
+  },
+  GOLD: {
+    dorsalTop: '#FEF08A',
+    dorsalMid: '#EAB308',
+    dorsalBottom: '#854D0E',
+    bellyLight: '#FFFBEB',
+    bellyDark: '#FDE047',
+    bellyStripe: 'rgba(133, 77, 14, 0.45)',
+    spotColor: 'rgba(66, 32, 6, 0.75)',
+    snoutLight: '#FEF9C3',
+    snoutMid: '#FACC15',
+    irisOuter: '#7C2D12',
+    irisInner: '#EA580C',
+    rippleRgb: '234, 179, 8',
+    minimapColor: '#FACC15',
+  },
+  VIOLET: {
+    dorsalTop: '#D8B4FE',
+    dorsalMid: '#9333EA',
+    dorsalBottom: '#4C1D95',
+    bellyLight: '#FDE68A',
+    bellyDark: '#F59E0B',
+    bellyStripe: 'rgba(107, 33, 168, 0.45)',
+    spotColor: 'rgba(46, 16, 101, 0.8)',
+    snoutLight: '#E9D5FF',
+    snoutMid: '#A855F7',
+    irisOuter: '#831843',
+    irisInner: '#F472B6',
+    rippleRgb: '147, 51, 234',
+    minimapColor: '#C084FC',
+  },
+  CORAL: {
+    dorsalTop: '#FDBA74',
+    dorsalMid: '#EA580C',
+    dorsalBottom: '#7C2D12',
+    bellyLight: '#FEF3C7',
+    bellyDark: '#FCD34D',
+    bellyStripe: 'rgba(124, 45, 18, 0.5)',
+    spotColor: 'rgba(67, 20, 7, 0.78)',
+    snoutLight: '#FED7AA',
+    snoutMid: '#F97316',
+    irisOuter: '#1E293B',
+    irisInner: '#38BDF8',
+    rippleRgb: '234, 88, 12',
+    minimapColor: '#FB923C',
+  },
+  TEAL: {
+    dorsalTop: '#5EEAD4',
+    dorsalMid: '#0D9488',
+    dorsalBottom: '#134E4A',
+    bellyLight: '#ECFCCB',
+    bellyDark: '#BEF264',
+    bellyStripe: 'rgba(19, 78, 74, 0.5)',
+    spotColor: 'rgba(4, 47, 46, 0.8)',
+    snoutLight: '#99F6E4',
+    snoutMid: '#14B8A6',
+    irisOuter: '#7C2D12',
+    irisInner: '#FBBF24',
+    rippleRgb: '13, 148, 136',
+    minimapColor: '#2DD4BF',
+  },
+  BRONZE: {
+    dorsalTop: '#E7E5E4',
+    dorsalMid: '#A8A29E',
+    dorsalBottom: '#44403C',
+    bellyLight: '#FDE68A',
+    bellyDark: '#D97706',
+    bellyStripe: 'rgba(68, 64, 60, 0.5)',
+    spotColor: 'rgba(28, 25, 23, 0.78)',
+    snoutLight: '#F5F5F4',
+    snoutMid: '#D6D3D1',
+    irisOuter: '#991B1B',
+    irisInner: '#EF4444',
+    rippleRgb: '168, 162, 158',
+    minimapColor: '#D6D3D1',
+  },
 };
 
 const PALETTES: Record<DisplayTheme, DisplayPalette> = {
@@ -108,8 +205,8 @@ const PALETTES: Record<DisplayTheme, DisplayPalette> = {
     solidBorder: '#1E3A08',
     wrapBorder: 'rgba(30, 58, 8, 0.45)',
     shadowColor: 'rgba(20, 42, 6, 0.24)',
-    p1: GREEN_CARTOON_SNAKE,
-    p2: AZURE_CARTOON_SNAKE,
+    p1: SNAKE_SKINS.LIME,
+    p2: SNAKE_SKINS.AZURE,
     obstacleTop: '#475569',
     obstacleBottom: '#1E293B',
     obstacleRim: 'rgba(255, 255, 255, 0.35)',
@@ -124,8 +221,8 @@ const PALETTES: Record<DisplayTheme, DisplayPalette> = {
     solidBorder: 'rgba(125, 211, 252, 0.4)',
     wrapBorder: 'rgba(56, 189, 248, 0.38)',
     shadowColor: 'rgba(2, 6, 15, 0.42)',
-    p1: GREEN_CARTOON_SNAKE,
-    p2: AZURE_CARTOON_SNAKE,
+    p1: SNAKE_SKINS.LIME,
+    p2: SNAKE_SKINS.AZURE,
     obstacleTop: '#475569',
     obstacleBottom: '#1E293B',
     obstacleRim: 'rgba(226, 232, 240, 0.25)',
@@ -140,8 +237,8 @@ const PALETTES: Record<DisplayTheme, DisplayPalette> = {
     solidBorder: 'rgba(148, 163, 184, 0.28)',
     wrapBorder: 'rgba(56, 189, 248, 0.28)',
     shadowColor: 'rgba(0, 0, 0, 0.45)',
-    p1: GREEN_CARTOON_SNAKE,
-    p2: AZURE_CARTOON_SNAKE,
+    p1: SNAKE_SKINS.LIME,
+    p2: SNAKE_SKINS.AZURE,
     obstacleTop: '#475569',
     obstacleBottom: '#1E293B',
     obstacleRim: 'rgba(226, 232, 240, 0.22)',
@@ -159,6 +256,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
   settings,
   gameState,
   frameTrigger,
+  localPlayerId,
   onSwipeTurn,
   onContainerResize,
 }) => {
@@ -167,6 +265,15 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
   const sizeRef = useRef<{ width: number; height: number }>({ width: 960, height: 600 });
   const joysticksRef = useRef<Map<number, ActiveJoystick>>(new Map());
   const swipeRipplesRef = useRef<SwipeRipple[]>([]);
+  const cameraRef = useRef<{ x: number; y: number; initialized: boolean }>({
+    x: 0,
+    y: 0,
+    initialized: false,
+  });
+
+  useEffect(() => {
+    cameraRef.current.initialized = false;
+  }, [settings.mode, gameState]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -206,17 +313,78 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       }
 
       const palette = PALETTES[settings.theme];
-      const cell = Math.min(viewW / world.cols, viewH / world.rows);
+      const isMegaCamera = settings.mode === 'MEGA' && world.cols > 56;
+      const cell = isMegaCamera
+        ? viewW < 640
+          ? 24
+          : 28
+        : Math.min(viewW / world.cols, viewH / world.rows);
       const gridW = world.cols * cell;
       const gridH = world.rows * cell;
-      const offsetX = (viewW - gridW) / 2;
-      const offsetY = (viewH - gridH) / 2;
-
-      ctx.save();
-      ctx.scale(dpr, dpr);
 
       animTick += 1;
       const t = gameState === 'PLAYING' ? Math.max(0, Math.min(1, tickProgressRef.current)) : 1;
+
+      let offsetX = (viewW - gridW) / 2;
+      let offsetY = (viewH - gridH) / 2;
+
+      if (isMegaCamera) {
+        const localSnake =
+          (localPlayerId && world.snakes.find((s) => s.playerId === localPlayerId)) ||
+          world.snakes.find((s) => s.alive) ||
+          world.snakes[0];
+
+        const spectateTarget =
+          localSnake && !localSnake.alive
+            ? world.snakes.find((s) => s.alive) ?? localSnake
+            : localSnake;
+
+        let targetWorldX = gridW * 0.5;
+        let targetWorldY = gridH * 0.5;
+
+        if (spectateTarget && spectateTarget.body.length > 0) {
+          const head = spectateTarget.body[0];
+          const prev = spectateTarget.prevBody[0] || head;
+          const dx = head.x - prev.x;
+          const dy = head.y - prev.y;
+          if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) {
+            targetWorldX = (prev.x + dx * t + 0.5) * cell;
+            targetWorldY = (prev.y + dy * t + 0.5) * cell;
+          } else {
+            targetWorldX = (head.x + 0.5) * cell;
+            targetWorldY = (head.y + 0.5) * cell;
+          }
+        }
+
+        const margin = cell * 3;
+        const minCamX = Math.min(0, -margin);
+        const maxCamX = Math.max(gridW - viewW + margin, 0);
+        const minCamY = Math.min(0, -margin);
+        const maxCamY = Math.max(gridH - viewH + margin, 0);
+
+        const desiredCamX = Math.max(minCamX, Math.min(maxCamX, targetWorldX - viewW / 2));
+        const desiredCamY = Math.max(minCamY, Math.min(maxCamY, targetWorldY - viewH / 2));
+
+        if (!cameraRef.current.initialized || gameState === 'TITLE_MENU') {
+          cameraRef.current.x = desiredCamX;
+          cameraRef.current.y = desiredCamY;
+          cameraRef.current.initialized = true;
+        } else {
+          cameraRef.current.x += (desiredCamX - cameraRef.current.x) * 0.16;
+          cameraRef.current.y += (desiredCamY - cameraRef.current.y) * 0.16;
+        }
+
+        offsetX = -cameraRef.current.x;
+        offsetY = -cameraRef.current.y;
+      }
+
+      const minVisCol = Math.max(0, Math.floor(-offsetX / cell) - 2);
+      const maxVisCol = Math.min(world.cols, Math.ceil((viewW - offsetX) / cell) + 2);
+      const minVisRow = Math.max(0, Math.floor(-offsetY / cell) - 2);
+      const maxVisRow = Math.min(world.rows, Math.ceil((viewH - offsetY) / cell) + 2);
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
 
       // 1. Full-screen backlit Nokia Color Display
       const bgGrad = ctx.createRadialGradient(
@@ -245,19 +413,28 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       ctx.save();
       ctx.translate(offsetX, offsetY);
 
-      // 2. Arena micro-grid
+      // 2. Arena micro-grid (culled to visible viewport)
       ctx.strokeStyle = palette.gridLine;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (let x = 1; x < world.cols; x++) {
+      const startGridX = Math.max(1, minVisCol);
+      const endGridX = Math.min(world.cols - 1, maxVisCol);
+      const startGridY = Math.max(1, minVisRow);
+      const endGridY = Math.min(world.rows - 1, maxVisRow);
+      const drawMinY = Math.max(0, minVisRow * cell);
+      const drawMaxY = Math.min(gridH, maxVisRow * cell);
+      const drawMinX = Math.max(0, minVisCol * cell);
+      const drawMaxX = Math.min(gridW, maxVisCol * cell);
+
+      for (let x = startGridX; x <= endGridX; x++) {
         const px = Math.round(x * cell) + 0.5;
-        ctx.moveTo(px, 0);
-        ctx.lineTo(px, gridH);
+        ctx.moveTo(px, drawMinY);
+        ctx.lineTo(px, drawMaxY);
       }
-      for (let y = 1; y < world.rows; y++) {
+      for (let y = startGridY; y <= endGridY; y++) {
         const py = Math.round(y * cell) + 0.5;
-        ctx.moveTo(0, py);
-        ctx.lineTo(gridW, py);
+        ctx.moveTo(drawMinX, py);
+        ctx.lineTo(drawMaxX, py);
       }
       ctx.stroke();
 
@@ -292,15 +469,32 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         ctx.restore();
       }
 
-      // 4. Obstacles
+      // 4. Obstacles (culled)
       for (const obs of world.obstacles) {
-        drawObstacle(ctx, obs, cell, palette);
+        if (
+          obs.x >= minVisCol &&
+          obs.x <= maxVisCol &&
+          obs.y >= minVisRow &&
+          obs.y <= maxVisRow
+        ) {
+          drawObstacle(ctx, obs, cell, palette);
+        }
       }
 
-      // 5. Realistic food
+      // 5. Realistic food (culled)
       for (const food of world.foods) {
+        if (
+          food.position.x < minVisCol ||
+          food.position.x > maxVisCol ||
+          food.position.y < minVisRow ||
+          food.position.y > maxVisRow
+        ) {
+          continue;
+        }
         if (food.kind === 'APPLE') {
           drawRealisticApple(ctx, food.position, cell, animTick, palette.shadowColor);
+        } else if (food.kind === 'LOOT') {
+          drawLootOrb(ctx, food.position, cell, animTick);
         } else {
           const remainingRatio =
             food.expiresAtTick !== undefined
@@ -314,9 +508,35 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         }
       }
 
+      // Compute rank badges for MEGA mode
+      const rankBySnakeId = new Map<number, number>();
+      if (settings.mode === 'MEGA') {
+        const standings = computeMegaStandings(world);
+        for (const st of standings) {
+          rankBySnakeId.set(st.snakeId, st.rank);
+        }
+      }
+
       // 6. Illustrated 3D Cartoon Spotted Snakes
       const nearestFoodPos = world.foods[0]?.position ?? null;
       for (const snake of world.snakes) {
+        // Quick viewport bounds check for huge arenas
+        if (isMegaCamera) {
+          const anyVisible = snake.body.some(
+            (seg) =>
+              seg.x >= minVisCol - 2 &&
+              seg.x <= maxVisCol + 2 &&
+              seg.y >= minVisRow - 2 &&
+              seg.y <= maxVisRow + 2
+          );
+          if (!anyVisible) continue;
+        }
+
+        const customTag =
+          settings.mode === 'MEGA'
+            ? `#${rankBySnakeId.get(snake.id) ?? snake.id} ${snake.name}`
+            : undefined;
+
         drawCartoonSnake(
           ctx,
           snake,
@@ -327,7 +547,9 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
           world.rows,
           palette,
           nearestFoodPos,
-          gameState === 'COUNTDOWN'
+          gameState === 'COUNTDOWN' || settings.mode === 'MEGA',
+          customTag,
+          Boolean(localPlayerId && snake.playerId === localPlayerId)
         );
       }
 
@@ -359,7 +581,21 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
 
       ctx.restore();
 
-      // 9. Active sliding-anchor virtual joystick indicator & swipe ripples
+      // 9. Tactical Radar Minimap for Mega Royale huge arena
+      if (isMegaCamera && gameState !== 'TITLE_MENU') {
+        drawMegaMinimap(
+          ctx,
+          world,
+          viewW,
+          viewH,
+          offsetX,
+          offsetY,
+          cell,
+          localPlayerId
+        );
+      }
+
+      // 10. Active sliding-anchor virtual joystick indicator & swipe ripples
       for (const joy of joysticksRef.current.values()) {
         drawVirtualJoystick(ctx, joy, palette);
       }
@@ -392,10 +628,10 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [worldRef, tickProgressRef, settings, gameState, frameTrigger]);
+  }, [worldRef, tickProgressRef, settings, gameState, frameTrigger, localPlayerId]);
 
   const resolvePlayerForPointer = (clientX: number): 1 | 2 => {
-    if (settings.mode === '1P') return 1;
+    if (settings.mode !== '2P') return 1;
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return 1;
     return clientX - rect.left < rect.width / 2 ? 1 : 2;
@@ -446,7 +682,6 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
     const dist = Math.hypot(dx, dy);
 
     if (dist >= SWIPE_TRIGGER_PX) {
-      // Axis selection with slight hysteresis so diagonal drift stays crisp
       let dir: Direction;
       if (Math.abs(dx) >= Math.abs(dy)) {
         dir = dx > 0 ? 'RIGHT' : 'LEFT';
@@ -462,8 +697,6 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         joy.lastTurnTime = now;
       }
 
-      // Sliding virtual anchor: keep anchor within JOYSTICK_MAX_RADIUS of finger
-      // so changing direction 90 deg or reversing only needs a 13px flick!
       if (dist > JOYSTICK_MAX_RADIUS) {
         const ratio = (dist - JOYSTICK_MAX_RADIUS) / dist;
         joy.anchorX += dx * ratio;
@@ -490,6 +723,97 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
   );
 };
 
+function drawMegaMinimap(
+  ctx: CanvasRenderingContext2D,
+  world: EngineWorld,
+  viewW: number,
+  viewH: number,
+  offsetX: number,
+  offsetY: number,
+  cell: number,
+  localPlayerId?: string
+) {
+  const maxMapW = viewW < 640 ? 116 : 164;
+  const scale = maxMapW / world.cols;
+  const mapW = Math.round(world.cols * scale);
+  const mapH = Math.round(world.rows * scale);
+  const pad = 12;
+  const mx = viewW - mapW - pad;
+  const my = viewH - mapH - pad;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.78)';
+  roundRectPath(ctx, mx - 4, my - 4, mapW + 8, mapH + 8, 8);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Obstacles
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+  for (const obs of world.obstacles) {
+    ctx.fillRect(mx + obs.x * scale, my + obs.y * scale, Math.max(1.5, scale), Math.max(1.5, scale));
+  }
+
+  // Golden & Loot foods
+  for (const f of world.foods) {
+    if (f.kind === 'GOLDEN') {
+      ctx.fillStyle = '#FBBF24';
+      ctx.beginPath();
+      ctx.arc(mx + (f.position.x + 0.5) * scale, my + (f.position.y + 0.5) * scale, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (f.kind === 'LOOT') {
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(mx + f.position.x * scale, my + f.position.y * scale, 1.5, 1.5);
+    }
+  }
+
+  // Snakes
+  for (const s of world.snakes) {
+    if (!s.alive || s.body.length === 0) continue;
+    const skin = s.skin ? SNAKE_SKINS[s.skin] : SNAKE_SKINS.LIME;
+    const isLocal = Boolean(localPlayerId && s.playerId === localPlayerId);
+
+    ctx.fillStyle = skin.minimapColor;
+    for (let i = s.body.length - 1; i >= 1; i--) {
+      const seg = s.body[i];
+      ctx.fillRect(mx + seg.x * scale, my + seg.y * scale, Math.max(1.5, scale), Math.max(1.5, scale));
+    }
+
+    const head = s.body[0];
+    const hx = mx + (head.x + 0.5) * scale;
+    const hy = my + (head.y + 0.5) * scale;
+    ctx.beginPath();
+    ctx.arc(hx, hy, isLocal ? 3.2 : 2.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isLocal) {
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 5.2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Camera viewport indicator
+  const camLeft = Math.max(0, -offsetX / cell);
+  const camTop = Math.max(0, -offsetY / cell);
+  const camCols = Math.min(world.cols - camLeft, viewW / cell);
+  const camRows = Math.min(world.rows - camTop, viewH / cell);
+
+  ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(
+    mx + camLeft * scale,
+    my + camTop * scale,
+    Math.max(4, camCols * scale),
+    Math.max(4, camRows * scale)
+  );
+
+  ctx.restore();
+}
+
 function drawVirtualJoystick(
   ctx: CanvasRenderingContext2D,
   joy: ActiveJoystick,
@@ -498,7 +822,6 @@ function drawVirtualJoystick(
   const rgb = joy.player === 1 ? palette.p1.rippleRgb : palette.p2.rippleRgb;
 
   ctx.save();
-  // Outer translucent ring around sliding anchor
   ctx.strokeStyle = `rgba(${rgb}, 0.35)`;
   ctx.fillStyle = `rgba(${rgb}, 0.08)`;
   ctx.lineWidth = 2;
@@ -507,7 +830,6 @@ function drawVirtualJoystick(
   ctx.fill();
   ctx.stroke();
 
-  // Inner thumb knob
   ctx.fillStyle = `rgba(${rgb}, 0.55)`;
   ctx.beginPath();
   ctx.arc(joy.currentX, joy.currentY, 10, 0, Math.PI * 2);
@@ -699,6 +1021,34 @@ function drawRealisticApple(
   ctx.fill();
 }
 
+function drawLootOrb(
+  ctx: CanvasRenderingContext2D,
+  pos: Point,
+  cell: number,
+  animTick: number
+) {
+  const cx = pos.x * cell + cell * 0.5;
+  const cy = pos.y * cell + cell * 0.5 + Math.sin(animTick * 0.12) * (cell * 0.03);
+  const r = cell * 0.29;
+
+  const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, r * 1.8);
+  glow.addColorStop(0, 'rgba(56, 189, 248, 0.45)');
+  glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  const orb = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, 1, cx, cy, r);
+  orb.addColorStop(0, '#E0F2FE');
+  orb.addColorStop(0.5, '#38BDF8');
+  orb.addColorStop(1, '#0369A1');
+  ctx.fillStyle = orb;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawGoldenNectar(
   ctx: CanvasRenderingContext2D,
   pos: Point,
@@ -757,16 +1107,21 @@ function drawCartoonSnake(
   rows: number,
   palette: DisplayPalette,
   nearestFood: Point | null,
-  showLabel: boolean
+  showLabel: boolean,
+  customTag?: string,
+  isLocalPlayer?: boolean
 ) {
   const len = snake.body.length;
   if (len === 0) return;
 
-  const isP1 = snake.id === 1;
+  const skinColors = snake.skin
+    ? SNAKE_SKINS[snake.skin]
+    : snake.id === 1
+    ? palette.p1
+    : palette.p2;
+
   const colors: SnakeThemeColors = snake.alive
-    ? isP1
-      ? palette.p1
-      : palette.p2
+    ? skinColors
     : {
         dorsalTop: '#94A3B8',
         dorsalMid: '#64748B',
@@ -780,9 +1135,9 @@ function drawCartoonSnake(
         irisOuter: '#475569',
         irisInner: '#94A3B8',
         rippleRgb: '100, 116, 139',
+        minimapColor: '#64748B',
       };
 
-  // Compute interpolated spine coordinates
   const spine: { x: number; y: number; jump: boolean }[] = [];
   for (let i = 0; i < len; i++) {
     const curr = snake.body[i];
@@ -818,7 +1173,6 @@ function drawCartoonSnake(
     spine.push({ x: ix, y: iy, jump });
   }
 
-  // Smooth organic slither wave along body
   const slithered = spine.map((pt, i) => {
     if (i === 0 || i === len - 1 || !snake.alive) return pt;
     const prev = spine[i - 1];
@@ -834,7 +1188,6 @@ function drawCartoonSnake(
     return { x: pt.x + nx * wave, y: pt.y + ny * wave, jump: pt.jump };
   });
 
-  // Quadratic midpoint corner rounding
   const samples: { x: number; y: number; segIndex: number; tNorm: number; angle: number }[] = [];
   const SUB_STEPS = 5;
 
@@ -907,12 +1260,11 @@ function drawCartoonSnake(
     ctx.fill();
   }
 
-  // Pass 2: Vibrant 3D tubular green body + yellow ribbed belly + dark spots
+  // Pass 2: 3D tubular body + belly + spots
   for (let i = samples.length - 1; i >= 2; i--) {
     const s = samples[i];
     const r = radiusAt(s.segIndex, s.tNorm);
 
-    // 3D lit tubular cross-section
     const bodyGrad = ctx.createRadialGradient(
       s.x - r * 0.28,
       s.y - r * 0.36,
@@ -930,7 +1282,6 @@ function drawCartoonSnake(
     ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // Bright yellow-chartreuse ribbed belly peeking along bottom-side contour
     if (s.tNorm < 0.96) {
       const bellyR = r * 0.56;
       const bx = s.x + Math.sin(s.angle) * (r * 0.36);
@@ -945,7 +1296,6 @@ function drawCartoonSnake(
       ctx.ellipse(bx, by, r * 0.48, bellyR * 0.72, s.angle, 0, Math.PI * 2);
       ctx.fill();
 
-      // Transverse belly scute ribs every 2 samples
       if (i % 2 === 0) {
         ctx.strokeStyle = colors.bellyStripe;
         ctx.lineWidth = Math.max(1, cell * 0.038);
@@ -958,7 +1308,6 @@ function drawCartoonSnake(
       }
     }
 
-    // Organic dark oval spots scattered on dorsal/flank skin (just like reference image)
     if (i % 4 === 1 && s.tNorm > 0.06 && s.tNorm < 0.9) {
       const side = (Math.floor(i / 4) % 2 === 0 ? 1 : -1) * 0.32;
       const spotSize = r * (0.24 + ((i * 7) % 3) * 0.06);
@@ -976,7 +1325,7 @@ function drawCartoonSnake(
     }
   }
 
-  // Pass 3: Expressive 3D Cartoon Head (matching attached image!)
+  // Pass 3: 3D Cartoon Head
   const head = slithered[0];
   let headAngle =
     snake.direction === 'RIGHT'
@@ -995,7 +1344,6 @@ function drawCartoonSnake(
     }
   }
 
-  // Look direction toward nearest apple for lively eye tracking
   let lookAngle = headAngle;
   if (nearestFood) {
     const fx = (nearestFood.x + 0.5) * cell;
@@ -1017,14 +1365,22 @@ function drawCartoonSnake(
 
   if (showLabel) {
     ctx.save();
-    ctx.font = `700 ${Math.round(Math.max(10, cell * 0.35))}px "JetBrains Mono", monospace`;
+    ctx.font = `700 ${Math.round(Math.max(10, cell * 0.34))}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
-    const tag = isP1 ? 'P1' : 'P2';
-    const ty = head.y - cell * 0.88;
-    ctx.fillStyle = 'rgba(10, 14, 22, 0.88)';
-    roundRectPath(ctx, head.x - 14, ty - 11, 28, 16, 4);
+    const tag = customTag ?? (snake.id === 1 ? 'P1' : 'P2');
+    const textWidth = ctx.measureText(tag).width;
+    const boxW = Math.max(28, textWidth + 12);
+    const ty = head.y - cell * 0.92;
+    ctx.fillStyle = isLocalPlayer ? 'rgba(245, 158, 11, 0.94)' : 'rgba(10, 14, 22, 0.86)';
+    roundRectPath(ctx, head.x - boxW / 2, ty - 11, boxW, 16, 4);
     ctx.fill();
-    ctx.fillStyle = isP1 ? '#A3E635' : '#38BDF8';
+    ctx.fillStyle = isLocalPlayer
+      ? '#080A0F'
+      : customTag
+      ? colors.minimapColor
+      : snake.id === 1
+      ? '#A3E635'
+      : '#38BDF8';
     ctx.fillText(tag, head.x, ty + 1);
     ctx.restore();
   }
@@ -1047,13 +1403,11 @@ function drawCartoonHead(
   ctx.translate(hx, hy);
   ctx.rotate(angle);
 
-  // Drop shadow under head
   ctx.fillStyle = shadowColor;
   ctx.beginPath();
   ctx.ellipse(cell * 0.06, cell * 0.14, r * 1.15, r * 0.94, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Wide rounded cartoon head + smiling snout silhouette
   const headGrad = ctx.createRadialGradient(-r * 0.15, -r * 0.25, 2, r * 0.15, 0, r * 1.25);
   headGrad.addColorStop(0, colors.dorsalTop);
   headGrad.addColorStop(0.58, colors.dorsalMid);
@@ -1069,7 +1423,6 @@ function drawCartoonHead(
   ctx.closePath();
   ctx.fill();
 
-  // Broad lighter yellow-green snout muzzle
   const snoutGrad = ctx.createRadialGradient(r * 0.65, -r * 0.12, 1, r * 0.62, 0, r * 0.62);
   snoutGrad.addColorStop(0, colors.snoutLight);
   snoutGrad.addColorStop(0.75, colors.snoutMid);
@@ -1079,14 +1432,12 @@ function drawCartoonHead(
   ctx.ellipse(r * 0.62, 0, r * 0.52, r * 0.64, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Cute cheek freckles / spots
   ctx.fillStyle = colors.spotColor;
   ctx.beginPath();
   ctx.arc(-r * 0.15, -r * 0.68, r * 0.08, 0, Math.PI * 2);
   ctx.arc(-r * 0.15, r * 0.68, r * 0.08, 0, Math.PI * 2);
   ctx.fill();
 
-  // Smile mouth line + 2 tiny cute white fangs at the snout corners
   ctx.strokeStyle = colors.dorsalBottom;
   ctx.lineWidth = Math.max(1.3, cell * 0.045);
   ctx.lineCap = 'round';
@@ -1094,16 +1445,14 @@ function drawCartoonHead(
   ctx.arc(r * 0.64, 0, r * 0.46, -0.78, 0.78);
   ctx.stroke();
 
-  // Two cute tiny white fangs peeking out
   ctx.fillStyle = '#FFFFFF';
-  // Left fang
   ctx.beginPath();
   ctx.moveTo(r * 0.94, -r * 0.32);
   ctx.lineTo(r * 1.07, -r * 0.26);
   ctx.lineTo(r * 0.92, -r * 0.19);
   ctx.closePath();
   ctx.fill();
-  // Right fang
+
   ctx.beginPath();
   ctx.moveTo(r * 0.94, r * 0.32);
   ctx.lineTo(r * 1.07, r * 0.26);
@@ -1111,14 +1460,12 @@ function drawCartoonHead(
   ctx.closePath();
   ctx.fill();
 
-  // Two dark nostrils on snout
   ctx.fillStyle = colors.dorsalBottom;
   ctx.beginPath();
   ctx.ellipse(r * 0.88, -r * 0.17, r * 0.065, r * 0.045, 0.25, 0, Math.PI * 2);
   ctx.ellipse(r * 0.88, r * 0.17, r * 0.065, r * 0.045, -0.25, 0, Math.PI * 2);
   ctx.fill();
 
-  // Raised brow sockets + large expressive 3D cartoon eyes
   const eyePositions = [
     { ex: r * 0.08, ey: -r * 0.4 },
     { ex: r * 0.08, ey: r * 0.4 },
@@ -1126,20 +1473,17 @@ function drawCartoonHead(
   const eyeRx = r * 0.34;
   const eyeRy = r * 0.28;
 
-  // Relative pupil offset toward food
   const relLook = lookAngle - angle;
   const pupilShiftX = Math.cos(relLook) * (eyeRx * 0.24);
   const pupilShiftY = Math.sin(relLook) * (eyeRy * 0.24);
 
   for (const { ex, ey } of eyePositions) {
-    // Raised green brow rim
     ctx.fillStyle = colors.dorsalBottom;
     ctx.beginPath();
     ctx.ellipse(ex, ey, eyeRx * 1.15, eyeRy * 1.18, 0, 0, Math.PI * 2);
     ctx.fill();
 
     if (alive) {
-      // Bright white sclera
       const scleraGrad = ctx.createRadialGradient(ex + 1, ey - 1, 1, ex, ey, eyeRx);
       scleraGrad.addColorStop(0, '#FFFFFF');
       scleraGrad.addColorStop(0.85, '#F1F5F9');
@@ -1149,7 +1493,6 @@ function drawCartoonHead(
       ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Warm chestnut-amber iris
       const ix = ex + pupilShiftX;
       const iy = ey + pupilShiftY;
       const irisGrad = ctx.createRadialGradient(ix, iy, 0.5, ix, iy, eyeRy * 0.65);
@@ -1160,19 +1503,16 @@ function drawCartoonHead(
       ctx.arc(ix, iy, eyeRy * 0.64, 0, Math.PI * 2);
       ctx.fill();
 
-      // Crisp black pupil
       ctx.fillStyle = '#090D16';
       ctx.beginPath();
       ctx.arc(ix, iy, eyeRy * 0.36, 0, Math.PI * 2);
       ctx.fill();
 
-      // Glossy specular catchlight
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
       ctx.arc(ix - eyeRy * 0.18, iy - eyeRy * 0.2, Math.max(1, cell * 0.036), 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Classic cartoon X eyes on crash
       ctx.fillStyle = '#F1F5F9';
       ctx.beginPath();
       ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);

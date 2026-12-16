@@ -1,9 +1,10 @@
 export type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 
-export type GameMode = '1P' | '2P';
+export type GameMode = '1P' | '2P' | 'MEGA';
 
 export type GameState =
   | 'TITLE_MENU'
+  | 'LOBBY'
   | 'COUNTDOWN'
   | 'PLAYING'
   | 'PAUSED'
@@ -15,6 +16,18 @@ export type WallMode = 'SOLID' | 'WRAP';
 export type ArenaMap = 'OPEN' | 'PILLARS';
 export type MatchTarget = 1 | 3 | 5;
 export type DisplayTheme = 'NOKIA_CLASSIC' | 'NOKIA_SAPPHIRE' | 'OBSIDIAN';
+export type MegaArenaSize = 'LARGE' | 'MASSIVE' | 'COLOSSAL';
+export type MegaDuration = 90 | 120 | 180;
+
+export type SnakeSkinId =
+  | 'LIME'
+  | 'AZURE'
+  | 'CRIMSON'
+  | 'GOLD'
+  | 'VIOLET'
+  | 'CORAL'
+  | 'TEAL'
+  | 'BRONZE';
 
 export interface Point {
   x: number;
@@ -33,11 +46,16 @@ export interface GameSettings {
   map: ArenaMap;
   matchTarget: MatchTarget;
   theme: DisplayTheme;
+  megaSize: MegaArenaSize;
+  megaDuration: MegaDuration;
 }
 
 export interface SnakeEntity {
-  id: 1 | 2;
+  id: number;
+  playerId?: string;
   name: string;
+  skin?: SnakeSkinId;
+  isBot?: boolean;
   body: Point[];
   prevBody: Point[];
   direction: Direction;
@@ -47,13 +65,14 @@ export interface SnakeEntity {
   applesEaten: number;
   alive: boolean;
   deathReason?: string;
+  eliminatedAtTick?: number;
   eatPulses: number[];
 }
 
 export interface FoodItem {
   id: string;
   position: Point;
-  kind: 'APPLE' | 'GOLDEN';
+  kind: 'APPLE' | 'GOLDEN' | 'LOOT';
   expiresAtTick?: number;
   spawnTick: number;
 }
@@ -79,8 +98,23 @@ export interface ScorePopup {
 }
 
 export interface RoundOutcome {
-  winner: 1 | 2 | 'DRAW' | null;
+  winner: number | 'DRAW' | null;
   reason: string;
+}
+
+export interface MegaStanding {
+  rank: number;
+  snakeId: number;
+  playerId: string;
+  name: string;
+  skin: SnakeSkinId;
+  isBot: boolean;
+  score: number;
+  applesEaten: number;
+  length: number;
+  alive: boolean;
+  eliminatedAtTick?: number;
+  deathReason?: string;
 }
 
 export interface HighScoreEntry {
@@ -98,6 +132,13 @@ export interface DuelStats {
   draws: number;
 }
 
+export interface MegaStats {
+  firstPlace: number;
+  secondPlace: number;
+  thirdPlace: number;
+  matchesPlayed: number;
+}
+
 export interface EngineWorld {
   cols: number;
   rows: number;
@@ -108,4 +149,50 @@ export interface EngineWorld {
   particles: Particle[];
   popups: ScorePopup[];
   roundOutcome: RoundOutcome;
+}
+
+export interface BluetoothDeviceInfo {
+  id: string;
+  name: string;
+  kind: 'BLE' | 'GAMEPAD';
+  connected: boolean;
+  batteryLevel?: number;
+}
+
+export interface RoomParticipant {
+  playerId: string;
+  name: string;
+  skin: SnakeSkinId;
+  ready: boolean;
+  isHost: boolean;
+  bluetoothLabel?: string;
+}
+
+export interface RoomConfig {
+  arenaSize: MegaArenaSize;
+  speed: SpeedPreset;
+  walls: WallMode;
+  map: ArenaMap;
+  durationSec: MegaDuration;
+  botCount: number;
+}
+
+export interface RoomLobbyState {
+  code: string;
+  hostId: string;
+  status: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER';
+  countdownValue: number;
+  remainingSeconds: number;
+  config: RoomConfig;
+  participants: RoomParticipant[];
+  standings: MegaStanding[];
+}
+
+export interface NearbyRoomSummary {
+  code: string;
+  hostName: string;
+  playerCount: number;
+  maxPlayers: number;
+  arenaSize: MegaArenaSize;
+  status: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER';
 }
