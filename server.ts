@@ -130,6 +130,27 @@ function broadcastRoomState(room: RoomInstance) {
   }
 }
 
+function serializeWorldForClient(
+  world: EngineWorld,
+  includeObstacles: boolean
+): EngineWorld {
+  return {
+    cols: world.cols,
+    rows: world.rows,
+    tick: world.tick,
+    snakes: world.snakes.map((s) => ({
+      ...s,
+      prevBody: [],
+      inputQueue: [],
+    })),
+    foods: world.foods,
+    obstacles: includeObstacles ? world.obstacles : [],
+    particles: [],
+    popups: [],
+    roundOutcome: world.roundOutcome,
+  };
+}
+
 function clearRoomTimers(room: RoomInstance) {
   if (room.countdownTimer) {
     clearTimeout(room.countdownTimer);
@@ -158,11 +179,12 @@ function finishMatch(room: RoomInstance, reason?: string) {
         reason: `${room.standings[0].name} claims 1st Place!`,
       };
     }
+    const compactWorld = serializeWorldForClient(room.world, true);
     for (const session of sessions.values()) {
       if (session.roomCode === room.code) {
         sendToSession(session, {
           type: 'world:state',
-          world: room.world,
+          world: compactWorld,
           remainingSeconds: room.remainingSeconds,
           tickEvents: { ate: false, golden: false, crashed: false },
         });
@@ -178,7 +200,7 @@ function scheduleServerTick(room: RoomInstance) {
 
   const world = room.world;
   const totalApples = world.snakes.reduce((acc, s) => acc + s.applesEaten, 0);
-  const tickMs = getTickIntervalMs(room.config.speed, totalApples);
+  const tickMs = Math.max(82, getTickIntervalMs(room.config.speed, totalApples));
 
   room.tickTimer = setTimeout(() => {
     if (room.status !== 'PLAYING' || !room.world) return;
@@ -221,11 +243,12 @@ function scheduleServerTick(room: RoomInstance) {
       return;
     }
 
+    const compactWorld = serializeWorldForClient(world, false);
     for (const session of sessions.values()) {
       if (session.roomCode === room.code) {
         sendToSession(session, {
           type: 'world:state',
-          world,
+          world: compactWorld,
           remainingSeconds: room.remainingSeconds,
           tickEvents: { ate, golden, crashed: events.crashed },
         });
@@ -244,11 +267,12 @@ function startCountdown(room: RoomInstance) {
   room.standings = [];
   room.world = createMegaWorld(room.participants, room.config);
 
+  const initialWorld = serializeWorldForClient(room.world, true);
   for (const session of sessions.values()) {
     if (session.roomCode === room.code) {
       sendToSession(session, {
         type: 'world:state',
-        world: room.world,
+        world: initialWorld,
         remainingSeconds: room.remainingSeconds,
         tickEvents: { ate: false, golden: false, crashed: false },
       });
@@ -532,7 +556,7 @@ function scheduleSessionCleanup(session: ClientSession) {
       removePlayerFromRoom(session);
       sessions.delete(session.playerId);
     }
-  }, 5000);
+  }, 20000);
 }
 
 async function bootstrap() {
@@ -570,7 +594,7 @@ async function bootstrap() {
         if (room.world) {
           sendToSession(session, {
             type: 'world:state',
-            world: room.world,
+            world: serializeWorldForClient(room.world, true),
             remainingSeconds: room.remainingSeconds,
             tickEvents: { ate: false, golden: false, crashed: false },
           });

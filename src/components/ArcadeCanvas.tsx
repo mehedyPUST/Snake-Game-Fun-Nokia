@@ -8,7 +8,6 @@ import {
   Point,
   SnakeSkinId,
 } from '../types/game';
-import { computeMegaStandings } from '../engine/snakeEngine';
 
 interface ArcadeCanvasProps {
   worldRef: React.MutableRefObject<EngineWorld>;
@@ -265,11 +264,27 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
   const sizeRef = useRef<{ width: number; height: number }>({ width: 960, height: 600 });
   const joysticksRef = useRef<Map<number, ActiveJoystick>>(new Map());
   const swipeRipplesRef = useRef<SwipeRipple[]>([]);
+  const animTickRef = useRef<number>(0);
   const cameraRef = useRef<{ x: number; y: number; initialized: boolean }>({
     x: 0,
     y: 0,
     initialized: false,
   });
+  const bgCacheRef = useRef<{
+    canvas: HTMLCanvasElement | null;
+    w: number;
+    h: number;
+    theme: DisplayTheme | null;
+  }>({ canvas: null, w: 0, h: 0, theme: null });
+
+  const settingsRef = useRef(settings);
+  const gameStateRef = useRef(gameState);
+  const localPlayerIdRef = useRef(localPlayerId);
+  const drawFrameRef = useRef<() => void>(() => {});
+
+  settingsRef.current = settings;
+  gameStateRef.current = gameState;
+  localPlayerIdRef.current = localPlayerId;
 
   useEffect(() => {
     cameraRef.current.initialized = false;
@@ -295,25 +310,30 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
 
   useEffect(() => {
     let rafId = 0;
-    let animTick = 0;
 
-    const render = () => {
+    const renderFrame = () => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
       const world = worldRef.current;
+      const curSettings = settingsRef.current;
+      const curState = gameStateRef.current;
+      const curLocalPid = localPlayerIdRef.current;
       const { width: viewW, height: viewH } = sizeRef.current;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const isMegaCamera = curSettings.mode === 'MEGA' && world.cols > 56;
+      const maxDpr = isMegaCamera ? 1.5 : 2;
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
-      if (canvas.width !== viewW * dpr || canvas.height !== viewH * dpr) {
-        canvas.width = viewW * dpr;
-        canvas.height = viewH * dpr;
+      const targetW = Math.round(viewW * dpr);
+      const targetH = Math.round(viewH * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
 
-      const palette = PALETTES[settings.theme];
-      const isMegaCamera = settings.mode === 'MEGA' && world.cols > 56;
+      const palette = PALETTES[curSettings.theme];
       const cell = isMegaCamera
         ? viewW < 640
           ? 24
@@ -322,15 +342,16 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       const gridW = world.cols * cell;
       const gridH = world.rows * cell;
 
-      animTick += 1;
-      const t = gameState === 'PLAYING' ? Math.max(0, Math.min(1, tickProgressRef.current)) : 1;
+      animTickRef.current += 1;
+      const animTick = animTickRef.current;
+      const t = curState === 'PLAYING' ? Math.max(0, Math.min(1, tickProgressRef.current)) : 1;
 
       let offsetX = (viewW - gridW) / 2;
       let offsetY = (viewH - gridH) / 2;
 
       if (isMegaCamera) {
         const localSnake =
-          (localPlayerId && world.snakes.find((s) => s.playerId === localPlayerId)) ||
+          (curLocalPid && world.snakes.find((s) => s.playerId === curLocalPid)) ||
           world.snakes.find((s) => s.alive) ||
           world.snakes[0];
 
@@ -365,13 +386,13 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         const desiredCamX = Math.max(minCamX, Math.min(maxCamX, targetWorldX - viewW / 2));
         const desiredCamY = Math.max(minCamY, Math.min(maxCamY, targetWorldY - viewH / 2));
 
-        if (!cameraRef.current.initialized || gameState === 'TITLE_MENU') {
+        if (!cameraRef.current.initialized || curState === 'TITLE_MENU') {
           cameraRef.current.x = desiredCamX;
           cameraRef.current.y = desiredCamY;
           cameraRef.current.initialized = true;
         } else {
-          cameraRef.current.x += (desiredCamX - cameraRef.current.x) * 0.16;
-          cameraRef.current.y += (desiredCamY - cameraRef.current.y) * 0.16;
+          cameraRef.current.x += (desiredCamX - cameraRef.current.x) * 0.18;
+          cameraRef.current.y += (desiredCamY - cameraRef.current.y) * 0.18;
         }
 
         offsetX = -cameraRef.current.x;
@@ -383,31 +404,53 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       const minVisRow = Math.max(0, Math.floor(-offsetY / cell) - 2);
       const maxVisRow = Math.min(world.rows, Math.ceil((viewH - offsetY) / cell) + 2);
 
+      // Build or reuse cached background + LCD grid
+      const cache = bgCacheRef.current;
+      if (
+        !cache.canvas ||
+        cache.w !== viewW ||
+        cache.h !== viewH ||
+        cache.theme !== curSettings.theme
+      ) {
+        const off = cache.canvas || document.createElement('canvas');
+        off.width = viewW;
+        off.height = viewH;
+        const octx = off.getContext('2d');
+        if (octx) {
+          const bgGrad = octx.createRadialGradient(
+            viewW * 0.5,
+            viewH * 0.46,
+            Math.min(viewW, viewH) * 0.08,
+            viewW * 0.5,
+            viewH * 0.5,
+            Math.max(viewW, viewH) * 0.72
+          );
+          bgGrad.addColorStop(0, palette.bgCenter);
+          bgGrad.addColorStop(1, palette.bgEdge);
+          octx.fillStyle = bgGrad;
+          octx.fillRect(0, 0, viewW, viewH);
+
+          if (curSettings.theme !== 'OBSIDIAN') {
+            octx.fillStyle = palette.lcdDot;
+            for (let y = 0; y < viewH; y += 4) {
+              octx.fillRect(0, y, viewW, 1);
+            }
+            for (let x = 0; x < viewW; x += 4) {
+              octx.fillRect(x, 0, 1, viewH);
+            }
+          }
+        }
+        cache.canvas = off;
+        cache.w = viewW;
+        cache.h = viewH;
+        cache.theme = curSettings.theme;
+      }
+
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      // 1. Full-screen backlit Nokia Color Display
-      const bgGrad = ctx.createRadialGradient(
-        viewW * 0.5,
-        viewH * 0.46,
-        Math.min(viewW, viewH) * 0.08,
-        viewW * 0.5,
-        viewH * 0.5,
-        Math.max(viewW, viewH) * 0.72
-      );
-      bgGrad.addColorStop(0, palette.bgCenter);
-      bgGrad.addColorStop(1, palette.bgEdge);
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, viewW, viewH);
-
-      if (settings.theme !== 'OBSIDIAN') {
-        ctx.fillStyle = palette.lcdDot;
-        for (let y = 0; y < viewH; y += 4) {
-          ctx.fillRect(0, y, viewW, 1);
-        }
-        for (let x = 0; x < viewW; x += 4) {
-          ctx.fillRect(x, 0, 1, viewH);
-        }
+      if (cache.canvas) {
+        ctx.drawImage(cache.canvas, 0, 0, viewW, viewH);
       }
 
       ctx.save();
@@ -439,7 +482,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       ctx.stroke();
 
       // 3. Perimeter walls / portals
-      if (settings.walls === 'SOLID') {
+      if (curSettings.walls === 'SOLID') {
         ctx.strokeStyle = palette.solidBorder;
         ctx.lineWidth = Math.max(3, cell * 0.13);
         const halfB = ctx.lineWidth / 2;
@@ -453,11 +496,10 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         ctx.restore();
       }
 
-      // 2P split-screen touch indicator during countdown
-      if (settings.mode === '2P' && gameState === 'COUNTDOWN') {
+      if (curSettings.mode === '2P' && curState === 'COUNTDOWN') {
         ctx.save();
         ctx.strokeStyle =
-          settings.theme === 'NOKIA_CLASSIC'
+          curSettings.theme === 'NOKIA_CLASSIC'
             ? 'rgba(26, 46, 5, 0.25)'
             : 'rgba(255, 255, 255, 0.18)';
         ctx.lineWidth = 1.5;
@@ -508,19 +550,20 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         }
       }
 
-      // Compute rank badges for MEGA mode
+      // Lightweight rank computation for MEGA mode
       const rankBySnakeId = new Map<number, number>();
-      if (settings.mode === 'MEGA') {
-        const standings = computeMegaStandings(world);
-        for (const st of standings) {
-          rankBySnakeId.set(st.snakeId, st.rank);
-        }
+      if (curSettings.mode === 'MEGA') {
+        const sortedIds = [...world.snakes].sort((a, b) => {
+          if (a.alive !== b.alive) return a.alive ? -1 : 1;
+          if (a.alive && b.alive) return b.score - a.score || b.body.length - a.body.length;
+          return (b.eliminatedAtTick ?? 0) - (a.eliminatedAtTick ?? 0) || b.score - a.score;
+        });
+        sortedIds.forEach((s, idx) => rankBySnakeId.set(s.id, idx + 1));
       }
 
       // 6. Illustrated 3D Cartoon Spotted Snakes
       const nearestFoodPos = world.foods[0]?.position ?? null;
       for (const snake of world.snakes) {
-        // Quick viewport bounds check for huge arenas
         if (isMegaCamera) {
           const anyVisible = snake.body.some(
             (seg) =>
@@ -533,7 +576,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         }
 
         const customTag =
-          settings.mode === 'MEGA'
+          curSettings.mode === 'MEGA'
             ? `#${rankBySnakeId.get(snake.id) ?? snake.id} ${snake.name}`
             : undefined;
 
@@ -547,9 +590,10 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
           world.rows,
           palette,
           nearestFoodPos,
-          gameState === 'COUNTDOWN' || settings.mode === 'MEGA',
+          curState === 'COUNTDOWN' || curSettings.mode === 'MEGA',
           customTag,
-          Boolean(localPlayerId && snake.playerId === localPlayerId)
+          Boolean(curLocalPid && snake.playerId === curLocalPid),
+          isMegaCamera
         );
       }
 
@@ -582,7 +626,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       ctx.restore();
 
       // 9. Tactical Radar Minimap for Mega Royale huge arena
-      if (isMegaCamera && gameState !== 'TITLE_MENU') {
+      if (isMegaCamera && curState !== 'TITLE_MENU') {
         drawMegaMinimap(
           ctx,
           world,
@@ -591,7 +635,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
           offsetX,
           offsetY,
           cell,
-          localPlayerId
+          curLocalPid
         );
       }
 
@@ -615,20 +659,31 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       ctx.restore();
 
       if (
-        gameState === 'PLAYING' ||
-        gameState === 'COUNTDOWN' ||
+        curState === 'PLAYING' ||
+        curState === 'COUNTDOWN' ||
         world.particles.length > 0 ||
         world.popups.length > 0 ||
         swipeRipplesRef.current.length > 0 ||
         joysticksRef.current.size > 0
       ) {
-        rafId = requestAnimationFrame(render);
+        rafId = requestAnimationFrame(renderFrame);
       }
     };
 
-    rafId = requestAnimationFrame(render);
+    drawFrameRef.current = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(renderFrame);
+    };
+
+    rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [worldRef, tickProgressRef, settings, gameState, frameTrigger, localPlayerId]);
+  }, [worldRef, tickProgressRef, settings, gameState]);
+
+  useEffect(() => {
+    if (gameState !== 'PLAYING' && gameState !== 'COUNTDOWN') {
+      drawFrameRef.current();
+    }
+  }, [frameTrigger, gameState]);
 
   const resolvePlayerForPointer = (clientX: number): 1 | 2 => {
     if (settings.mode !== '2P') return 1;
@@ -749,13 +804,11 @@ function drawMegaMinimap(
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Obstacles
   ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
   for (const obs of world.obstacles) {
     ctx.fillRect(mx + obs.x * scale, my + obs.y * scale, Math.max(1.5, scale), Math.max(1.5, scale));
   }
 
-  // Golden & Loot foods
   for (const f of world.foods) {
     if (f.kind === 'GOLDEN') {
       ctx.fillStyle = '#FBBF24';
@@ -768,7 +821,6 @@ function drawMegaMinimap(
     }
   }
 
-  // Snakes
   for (const s of world.snakes) {
     if (!s.alive || s.body.length === 0) continue;
     const skin = s.skin ? SNAKE_SKINS[s.skin] : SNAKE_SKINS.LIME;
@@ -796,7 +848,6 @@ function drawMegaMinimap(
     }
   }
 
-  // Camera viewport indicator
   const camLeft = Math.max(0, -offsetX / cell);
   const camTop = Math.max(0, -offsetY / cell);
   const camCols = Math.min(world.cols - camLeft, viewW / cell);
@@ -887,11 +938,12 @@ function drawObstacle(
   roundRectPath(ctx, px + pad + 2, py + pad + 3, size, size, r);
   ctx.fill();
 
-  const grad = ctx.createLinearGradient(px, py, px + cell, py + cell);
-  grad.addColorStop(0, palette.obstacleTop);
-  grad.addColorStop(1, palette.obstacleBottom);
-  ctx.fillStyle = grad;
+  ctx.fillStyle = palette.obstacleBottom;
   roundRectPath(ctx, px + pad, py + pad, size, size, r);
+  ctx.fill();
+
+  ctx.fillStyle = palette.obstacleTop;
+  roundRectPath(ctx, px + pad + 1, py + pad + 1, size - 2, size * 0.6, r * 0.8);
   ctx.fill();
 
   ctx.strokeStyle = palette.obstacleRim;
@@ -928,61 +980,20 @@ function drawRealisticApple(
   );
   ctx.fill();
 
-  const appleGrad = ctx.createRadialGradient(
-    cx - radius * 0.34,
-    cy - radius * 0.34,
-    radius * 0.1,
-    cx,
-    cy,
-    radius * 1.12
-  );
-  appleGrad.addColorStop(0, '#FCA5A5');
-  appleGrad.addColorStop(0.28, '#EF4444');
-  appleGrad.addColorStop(0.75, '#B91C1C');
-  appleGrad.addColorStop(1, '#7F1D1D');
-
-  ctx.fillStyle = appleGrad;
+  ctx.fillStyle = '#B91C1C';
   ctx.beginPath();
-  ctx.moveTo(cx, cy - radius * 0.72);
-  ctx.bezierCurveTo(
-    cx + radius * 0.65,
-    cy - radius * 1.15,
-    cx + radius * 1.15,
-    cy - radius * 0.2,
-    cx + radius * 0.78,
-    cy + radius * 0.62
-  );
-  ctx.bezierCurveTo(
-    cx + radius * 0.45,
-    cy + radius * 1.05,
-    cx + radius * 0.12,
-    cy + radius * 0.92,
-    cx,
-    cy + radius * 0.84
-  );
-  ctx.bezierCurveTo(
-    cx - radius * 0.12,
-    cy + radius * 0.92,
-    cx - radius * 0.45,
-    cy + radius * 1.05,
-    cx - radius * 0.78,
-    cy + radius * 0.62
-  );
-  ctx.bezierCurveTo(
-    cx - radius * 1.15,
-    cy - radius * 0.2,
-    cx - radius * 0.65,
-    cy - radius * 1.15,
-    cx,
-    cy - radius * 0.72
-  );
-  ctx.closePath();
+  ctx.arc(cx, cy + radius * 0.05, radius * 0.96, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fillStyle = '#EF4444';
+  ctx.beginPath();
+  ctx.arc(cx - radius * 0.12, cy - radius * 0.08, radius * 0.78, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
   ctx.beginPath();
   ctx.ellipse(
-    cx - radius * 0.34,
+    cx - radius * 0.32,
     cy - radius * 0.3,
     radius * 0.22,
     radius * 0.12,
@@ -1000,10 +1011,7 @@ function drawRealisticApple(
   ctx.quadraticCurveTo(cx + cell * 0.03, cy - radius * 1.1, cx + cell * 0.1, cy - radius * 1.18);
   ctx.stroke();
 
-  const leafGrad = ctx.createLinearGradient(cx, cy - radius, cx + cell * 0.28, cy - radius - cell * 0.12);
-  leafGrad.addColorStop(0, '#22C55E');
-  leafGrad.addColorStop(1, '#15803D');
-  ctx.fillStyle = leafGrad;
+  ctx.fillStyle = '#22C55E';
   ctx.beginPath();
   ctx.moveTo(cx + cell * 0.04, cy - radius * 0.88);
   ctx.quadraticCurveTo(
@@ -1031,21 +1039,19 @@ function drawLootOrb(
   const cy = pos.y * cell + cell * 0.5 + Math.sin(animTick * 0.12) * (cell * 0.03);
   const r = cell * 0.29;
 
-  const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, r * 1.8);
-  glow.addColorStop(0, 'rgba(56, 189, 248, 0.45)');
-  glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-  ctx.fillStyle = glow;
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
   ctx.beginPath();
-  ctx.arc(cx, cy, r * 1.8, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r * 1.55, 0, Math.PI * 2);
   ctx.fill();
 
-  const orb = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, 1, cx, cy, r);
-  orb.addColorStop(0, '#E0F2FE');
-  orb.addColorStop(0.5, '#38BDF8');
-  orb.addColorStop(1, '#0369A1');
-  ctx.fillStyle = orb;
+  ctx.fillStyle = '#0284C7';
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#7DD3FC';
+  ctx.beginPath();
+  ctx.arc(cx - r * 0.18, cy - r * 0.18, r * 0.55, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -1061,12 +1067,9 @@ function drawGoldenNectar(
   const r = cell * 0.34;
 
   const pulse = 1.45 + Math.sin(animTick * 0.14) * 0.18;
-  const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, r * pulse * 1.4);
-  glow.addColorStop(0, 'rgba(245, 158, 11, 0.42)');
-  glow.addColorStop(1, 'rgba(245, 158, 11, 0)');
-  ctx.fillStyle = glow;
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.22)';
   ctx.beginPath();
-  ctx.arc(cx, cy, r * pulse * 1.4, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r * pulse * 1.25, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.strokeStyle = 'rgba(180, 83, 9, 0.28)';
@@ -1087,13 +1090,14 @@ function drawGoldenNectar(
   );
   ctx.stroke();
 
-  const orbGrad = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, 1, cx, cy, r);
-  orbGrad.addColorStop(0, '#FEF9C3');
-  orbGrad.addColorStop(0.45, '#F59E0B');
-  orbGrad.addColorStop(1, '#92400E');
-  ctx.fillStyle = orbGrad;
+  ctx.fillStyle = '#D97706';
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FEF08A';
+  ctx.beginPath();
+  ctx.arc(cx - r * 0.22, cy - r * 0.22, r * 0.58, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -1109,7 +1113,8 @@ function drawCartoonSnake(
   nearestFood: Point | null,
   showLabel: boolean,
   customTag?: string,
-  isLocalPlayer?: boolean
+  isLocalPlayer?: boolean,
+  fastRender = false
 ) {
   const len = snake.body.length;
   if (len === 0) return;
@@ -1189,7 +1194,7 @@ function drawCartoonSnake(
   });
 
   const samples: { x: number; y: number; segIndex: number; tNorm: number; angle: number }[] = [];
-  const SUB_STEPS = 5;
+  const SUB_STEPS = fastRender ? 3 : 5;
 
   for (let i = 0; i < slithered.length - 1; i++) {
     const curr = slithered[i];
@@ -1251,49 +1256,49 @@ function drawCartoonSnake(
   };
 
   // Pass 1: Soft ambient ground shadow
+  ctx.fillStyle = palette.shadowColor;
+  ctx.beginPath();
   for (let i = samples.length - 1; i >= 0; i--) {
     const s = samples[i];
     const r = radiusAt(s.segIndex, s.tNorm);
-    ctx.fillStyle = palette.shadowColor;
-    ctx.beginPath();
-    ctx.arc(s.x + cell * 0.07, s.y + cell * 0.14, r * 1.04, 0, Math.PI * 2);
-    ctx.fill();
+    const sx = s.x + cell * 0.07;
+    const sy = s.y + cell * 0.14;
+    ctx.moveTo(sx + r * 1.04, sy);
+    ctx.arc(sx, sy, r * 1.04, 0, Math.PI * 2);
   }
+  ctx.fill();
 
-  // Pass 2: 3D tubular body + belly + spots
+  // Pass 2: High-speed layered 3D tubular body + belly + spots (zero gradient GC!)
   for (let i = samples.length - 1; i >= 2; i--) {
     const s = samples[i];
     const r = radiusAt(s.segIndex, s.tNorm);
 
-    const bodyGrad = ctx.createRadialGradient(
-      s.x - r * 0.28,
-      s.y - r * 0.36,
-      r * 0.08,
-      s.x,
-      s.y,
-      r * 1.05
-    );
-    bodyGrad.addColorStop(0, colors.dorsalTop);
-    bodyGrad.addColorStop(0.55, colors.dorsalMid);
-    bodyGrad.addColorStop(1, colors.dorsalBottom);
-
-    ctx.fillStyle = bodyGrad;
+    // Outer dark contour
+    ctx.fillStyle = colors.dorsalBottom;
     ctx.beginPath();
     ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
     ctx.fill();
 
+    // Mid body lit volume
+    ctx.fillStyle = colors.dorsalMid;
+    ctx.beginPath();
+    ctx.arc(s.x - r * 0.08, s.y - r * 0.1, r * 0.86, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Top dorsal specular highlight
+    ctx.fillStyle = colors.dorsalTop;
+    ctx.beginPath();
+    ctx.arc(s.x - r * 0.24, s.y - r * 0.3, r * 0.44, 0, Math.PI * 2);
+    ctx.fill();
+
     if (s.tNorm < 0.96) {
-      const bellyR = r * 0.56;
+      const bellyR = r * 0.54;
       const bx = s.x + Math.sin(s.angle) * (r * 0.36);
       const by = s.y - Math.cos(s.angle) * (r * 0.36) + r * 0.16;
 
-      const bellyGrad = ctx.createLinearGradient(bx, by - bellyR, bx, by + bellyR);
-      bellyGrad.addColorStop(0, colors.bellyLight);
-      bellyGrad.addColorStop(1, colors.bellyDark);
-
-      ctx.fillStyle = bellyGrad;
+      ctx.fillStyle = colors.bellyLight;
       ctx.beginPath();
-      ctx.ellipse(bx, by, r * 0.48, bellyR * 0.72, s.angle, 0, Math.PI * 2);
+      ctx.ellipse(bx, by, r * 0.46, bellyR * 0.7, s.angle, 0, Math.PI * 2);
       ctx.fill();
 
       if (i % 2 === 0) {
@@ -1302,26 +1307,22 @@ function drawCartoonSnake(
         ctx.beginPath();
         const nx = -Math.sin(s.angle);
         const ny = Math.cos(s.angle);
-        ctx.moveTo(bx - nx * bellyR * 0.45, by - ny * bellyR * 0.45);
-        ctx.lineTo(bx + nx * bellyR * 0.45, by + ny * bellyR * 0.45);
+        ctx.moveTo(bx - nx * bellyR * 0.42, by - ny * bellyR * 0.42);
+        ctx.lineTo(bx + nx * bellyR * 0.42, by + ny * bellyR * 0.42);
         ctx.stroke();
       }
     }
 
-    if (i % 4 === 1 && s.tNorm > 0.06 && s.tNorm < 0.9) {
-      const side = (Math.floor(i / 4) % 2 === 0 ? 1 : -1) * 0.32;
-      const spotSize = r * (0.24 + ((i * 7) % 3) * 0.06);
+    if (i % 3 === 1 && s.tNorm > 0.06 && s.tNorm < 0.9) {
+      const side = (Math.floor(i / 3) % 2 === 0 ? 1 : -1) * 0.32;
+      const spotSize = r * (0.22 + ((i * 7) % 3) * 0.05);
       const sx = s.x - Math.sin(s.angle) * (r * side);
       const sy = s.y + Math.cos(s.angle) * (r * side) - r * 0.18;
 
-      ctx.save();
-      ctx.translate(sx, sy);
-      ctx.rotate(s.angle);
       ctx.fillStyle = colors.spotColor;
       ctx.beginPath();
-      ctx.ellipse(0, 0, spotSize * 1.25, spotSize * 0.85, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx, sy, spotSize * 1.2, spotSize * 0.85, s.angle, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
     }
   }
 
@@ -1408,12 +1409,7 @@ function drawCartoonHead(
   ctx.ellipse(cell * 0.06, cell * 0.14, r * 1.15, r * 0.94, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const headGrad = ctx.createRadialGradient(-r * 0.15, -r * 0.25, 2, r * 0.15, 0, r * 1.25);
-  headGrad.addColorStop(0, colors.dorsalTop);
-  headGrad.addColorStop(0.58, colors.dorsalMid);
-  headGrad.addColorStop(1, colors.dorsalBottom);
-
-  ctx.fillStyle = headGrad;
+  ctx.fillStyle = colors.dorsalMid;
   ctx.beginPath();
   ctx.moveTo(r * 1.18, 0);
   ctx.bezierCurveTo(r * 1.15, -r * 0.56, r * 0.45, -r * 0.96, -r * 0.28, -r * 0.92);
@@ -1423,13 +1419,14 @@ function drawCartoonHead(
   ctx.closePath();
   ctx.fill();
 
-  const snoutGrad = ctx.createRadialGradient(r * 0.65, -r * 0.12, 1, r * 0.62, 0, r * 0.62);
-  snoutGrad.addColorStop(0, colors.snoutLight);
-  snoutGrad.addColorStop(0.75, colors.snoutMid);
-  snoutGrad.addColorStop(1, colors.dorsalMid);
-  ctx.fillStyle = snoutGrad;
+  ctx.fillStyle = colors.snoutMid;
   ctx.beginPath();
   ctx.ellipse(r * 0.62, 0, r * 0.52, r * 0.64, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = colors.snoutLight;
+  ctx.beginPath();
+  ctx.ellipse(r * 0.64, -r * 0.12, r * 0.34, r * 0.4, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = colors.spotColor;
@@ -1484,21 +1481,14 @@ function drawCartoonHead(
     ctx.fill();
 
     if (alive) {
-      const scleraGrad = ctx.createRadialGradient(ex + 1, ey - 1, 1, ex, ey, eyeRx);
-      scleraGrad.addColorStop(0, '#FFFFFF');
-      scleraGrad.addColorStop(0.85, '#F1F5F9');
-      scleraGrad.addColorStop(1, '#CBD5E1');
-      ctx.fillStyle = scleraGrad;
+      ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
       ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
       ctx.fill();
 
       const ix = ex + pupilShiftX;
       const iy = ey + pupilShiftY;
-      const irisGrad = ctx.createRadialGradient(ix, iy, 0.5, ix, iy, eyeRy * 0.65);
-      irisGrad.addColorStop(0, colors.irisInner);
-      irisGrad.addColorStop(1, colors.irisOuter);
-      ctx.fillStyle = irisGrad;
+      ctx.fillStyle = colors.irisInner;
       ctx.beginPath();
       ctx.arc(ix, iy, eyeRy * 0.64, 0, Math.PI * 2);
       ctx.fill();

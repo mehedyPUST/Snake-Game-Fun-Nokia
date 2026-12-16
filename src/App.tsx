@@ -191,7 +191,7 @@ export default function App() {
   const syncHudFromWorld = useCallback(() => {
     const w = worldRef.current;
     if (settingsRef.current.mode === 'MEGA') {
-      const pid = localPlayerIdRef.current;
+      const pid = localPlayerIdRef.current || 'local-player';
       const standings = computeMegaStandings(w);
       const localStanding = standings.find((s) => s.playerId === pid) ?? standings[0];
       const aliveCount = w.snakes.filter((s) => s.alive).length;
@@ -212,7 +212,9 @@ export default function App() {
         setLocalEliminatedInMega(null);
       }
 
-      setFrameTrigger((n) => n + 1);
+      if (gameStateRef.current !== 'PLAYING' && gameStateRef.current !== 'COUNTDOWN') {
+        setFrameTrigger((n) => n + 1);
+      }
       return;
     }
 
@@ -226,7 +228,9 @@ export default function App() {
     setP2Score(s2 ? s2.score : 0);
     setP2Length(s2 ? s2.body.length : 0);
     setLevel(getLevelNumber(totalApples));
-    setFrameTrigger((n) => n + 1);
+    if (gameStateRef.current !== 'PLAYING' && gameStateRef.current !== 'COUNTDOWN') {
+      setFrameTrigger((n) => n + 1);
+    }
   }, []);
 
   // Wire WebSocket Multiplayer Client
@@ -299,6 +303,57 @@ export default function App() {
         }
       },
       onWorldState: (world, remainingSeconds, tickEvents) => {
+        const prevWorld = worldRef.current;
+
+        // Reuse cached static obstacles when server omits them on delta ticks
+        if (world.obstacles.length === 0 && prevWorld.obstacles.length > 0 && world.tick > 0) {
+          world.obstacles = prevWorld.obstacles;
+        }
+
+        // Reconstruct prevBody & local visual popups from previous world snapshot
+        const prevSnakesById = new Map(prevWorld.snakes.map((s) => [s.id, s]));
+        const nextParticles = [...prevWorld.particles];
+        const nextPopups = [...prevWorld.popups];
+
+        for (const s of world.snakes) {
+          const prev = prevSnakesById.get(s.id);
+          s.prevBody = prev ? prev.body.map((pt) => ({ x: pt.x, y: pt.y })) : s.body.map((pt) => ({ x: pt.x, y: pt.y }));
+
+          if (prev && world.tick > prevWorld.tick) {
+            const scoreDiff = s.score - prev.score;
+            if (scoreDiff > 0 && s.body.length > 0) {
+              const head = s.body[0];
+              nextPopups.push({
+                x: head.x + 0.5,
+                y: head.y,
+                text: `+${scoreDiff}`,
+                color: scoreDiff >= 30 ? '#FEF08A' : scoreDiff >= 20 ? '#BAE6FD' : '#FFFFFF',
+                life: 0,
+                maxLife: 20,
+              });
+            }
+            if (prev.alive && !s.alive && s.body.length > 0) {
+              const head = s.body[0];
+              for (let k = 0; k < 12; k++) {
+                const ang = (Math.PI * 2 * k) / 12;
+                const spd = 0.09 + Math.random() * 0.14;
+                nextParticles.push({
+                  x: head.x + 0.5,
+                  y: head.y + 0.5,
+                  vx: Math.cos(ang) * spd,
+                  vy: Math.sin(ang) * spd,
+                  life: 1,
+                  maxLife: 20,
+                  color: '#FDE68A',
+                  size: 3,
+                });
+              }
+            }
+          }
+        }
+
+        world.particles = nextParticles;
+        world.popups = nextPopups;
         worldRef.current = world;
         lastServerTickAtRef.current = performance.now();
         tickProgressRef.current = 0;
@@ -448,9 +503,10 @@ export default function App() {
 
       if (state === 'PLAYING' && isOnlineMega) {
         const totalApples = world.snakes.reduce((acc, s) => acc + s.applesEaten, 0);
-        const tickMs = getTickIntervalMs(settingsRef.current.speed, totalApples);
+        const tickMs = Math.max(82, getTickIntervalMs(settingsRef.current.speed, totalApples));
         const elapsed = now - lastServerTickAtRef.current;
         tickProgressRef.current = Math.max(0, Math.min(1, elapsed / tickMs));
+        stepVisualEffects(world);
       } else if (state === 'PLAYING') {
         accumulator += dt;
         const totalApples = world.snakes.reduce((acc, s) => acc + s.applesEaten, 0);
