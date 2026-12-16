@@ -16,7 +16,7 @@ export default defineConfig(() => {
         manifest: {
           id: '/',
           name: "Nokia's Vipper",
-          short_name: "Nokia's Vipper",
+          short_name: 'Nokia Vipper',
           description:
             'Full-screen Nokia color display Snake game with realistic spotted snakes, swipe controls, and 2-player local multiplayer.',
           theme_color: '#172808',
@@ -47,6 +47,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['assets/aistudio/**'],
           navigateFallbackDenylist: [/^\/api\//, /^\/ws/],
@@ -82,8 +85,10 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
           type: 'module',
+          navigateFallback: 'index.html',
+          navigateFallbackAllowlist: [/^\/$/],
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
