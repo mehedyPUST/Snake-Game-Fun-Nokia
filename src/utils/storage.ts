@@ -28,10 +28,10 @@ export interface PlayerProfile {
 }
 
 export const DEFAULT_CUSTOMIZATION: SnakeCustomization = {
-  skin: 'LIME',
-  pattern: 'SPOTTED',
+  skin: 'AZURE',
+  pattern: 'SOLID_GLOSS',
   headStyle: 'CLASSIC',
-  eyeStyle: 'FIERCE',
+  eyeStyle: 'CUTE',
   trail: 'NONE',
 };
 
@@ -185,7 +185,7 @@ export function loadPlayerProfile(): PlayerProfile {
     if (!raw) {
       return {
         name: `Viper-${Math.floor(10 + Math.random() * 89)}`,
-        skin: 'LIME',
+        skin: DEFAULT_CUSTOMIZATION.skin,
         customization: { ...DEFAULT_CUSTOMIZATION },
       };
     }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -65,7 +65,7 @@ const FOCUS_RING =
 
 const SKIN_SWATCH: Record<SnakeSkinId, { bg: string; label: string }> = {
   LIME: { bg: 'bg-[#7CD113]', label: 'Lime' },
-  AZURE: { bg: 'bg-[#0EA5E9]', label: 'Azure' },
+  AZURE: { bg: 'bg-[#3B6EE8]', label: 'Azure' },
   CRIMSON: { bg: 'bg-[#F43F5E]', label: 'Crimson' },
   GOLD: { bg: 'bg-[#EAB308]', label: 'Gold' },
   VIOLET: { bg: 'bg-[#A855F7]', label: 'Violet' },
@@ -77,12 +77,12 @@ const SKIN_SWATCH: Record<SnakeSkinId, { bg: string; label: string }> = {
 };
 
 const PATTERN_OPTIONS: { id: SnakePatternId; label: string }[] = [
+  { id: 'SOLID_GLOSS', label: 'Smooth' },
   { id: 'SPOTTED', label: 'Spotted' },
   { id: 'STRIPED', label: 'Striped' },
   { id: 'DIAMOND', label: 'Diamond' },
   { id: 'NEON_SPINE', label: 'Spine' },
   { id: 'CAMO', label: 'Camo' },
-  { id: 'SOLID_GLOSS', label: 'Gloss' },
 ];
 
 const HEAD_OPTIONS: { id: SnakeHeadStyle; label: string }[] = [
@@ -170,61 +170,104 @@ const DPadCluster: React.FC<{
   accentClass?: string;
   onDirection: (dir: Direction) => void;
 }> = ({ label, accentClass = 'text-amber-300', onDirection }) => {
-  const btnCls =
-    'w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-[#0B0E16]/80 hover:bg-[#171E2E]/90 active:scale-95 active:bg-amber-400/25 border border-white/[0.14] text-white flex items-center justify-center shadow-lg backdrop-blur-sm touch-manipulation select-none transition-transform cursor-pointer';
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const activePointerRef = useRef<number | null>(null);
+  const lastDirRef = useRef<Direction | null>(null);
+  const [activeDir, setActiveDir] = useState<Direction | null>(null);
+
+  const resolveDirection = (clientX: number, clientY: number): Direction | null => {
+    const el = padRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    if (Math.hypot(dx, dy) < 10) return null;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      return dx > 0 ? 'RIGHT' : 'LEFT';
+    }
+    return dy > 0 ? 'DOWN' : 'UP';
+  };
+
+  const emitDir = (dir: Direction) => {
+    if (dir === lastDirRef.current) return;
+    lastDirRef.current = dir;
+    setActiveDir(dir);
+    try {
+      navigator.vibrate?.(8);
+    } catch {
+      // Ignore on unsupported devices
+    }
+    onDirection(dir);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointerRef.current = e.pointerId;
+    lastDirRef.current = null;
+    const dir = resolveDirection(e.clientX, e.clientY);
+    if (dir) emitDir(dir);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
+    for (const ev of events) {
+      const dir = resolveDirection(ev.clientX, ev.clientY);
+      if (dir) emitDir(dir);
+    }
+  };
+
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    activePointerRef.current = null;
+    lastDirRef.current = null;
+    setActiveDir(null);
+  };
+
+  const btnCls = (dir: Direction) =>
+    `w-[52px] h-[52px] sm:w-14 sm:h-14 rounded-xl border flex items-center justify-center shadow-lg backdrop-blur-sm touch-none select-none transition-transform cursor-pointer ${
+      activeDir === dir
+        ? 'bg-amber-400/35 border-amber-300 text-amber-200 scale-95'
+        : 'bg-[#0B0E16]/82 hover:bg-[#171E2E]/90 border-white/[0.14] text-white'
+    }`;
 
   return (
-    <div className="flex flex-col items-center gap-1 pointer-events-auto">
+    <div className="flex flex-col items-center gap-1 pointer-events-auto touch-none select-none">
       {label && (
         <span className={`text-[11px] font-mono font-bold mb-0.5 ${accentClass}`}>{label}</span>
       )}
-      <button
-        type="button"
-        aria-label="Turn Up"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          onDirection('UP');
-        }}
-        className={btnCls}
+      <div
+        ref={padRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUpOrCancel}
+        onPointerCancel={handlePointerUpOrCancel}
+        onContextMenu={(e) => e.preventDefault()}
+        className="flex flex-col items-center gap-1 touch-none select-none p-1 rounded-2xl bg-[#0B0E16]/35 border border-white/[0.06]"
       >
-        <ArrowUp className="w-5 h-5" />
-      </button>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          aria-label="Turn Left"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onDirection('LEFT');
-          }}
-          className={btnCls}
-        >
-          <ArrowLeft className="w-5 h-5" />
+        <button type="button" aria-label="Turn Up" className={btnCls('UP')}>
+          <ArrowUp className="w-5 h-5" />
         </button>
-        <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-black/25 border border-white/[0.06]" />
-        <button
-          type="button"
-          aria-label="Turn Right"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onDirection('RIGHT');
-          }}
-          className={btnCls}
-        >
-          <ArrowRight className="w-5 h-5" />
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label="Turn Left" className={btnCls('LEFT')}>
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="w-[52px] h-[52px] sm:w-14 sm:h-14 rounded-xl bg-black/25 border border-white/[0.06] flex items-center justify-center">
+            <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+          </div>
+          <button type="button" aria-label="Turn Right" className={btnCls('RIGHT')}>
+            <ArrowRight className="w-5 h-5" />
+          </button>
+        </div>
+        <button type="button" aria-label="Turn Down" className={btnCls('DOWN')}>
+          <ArrowDown className="w-5 h-5" />
         </button>
       </div>
-      <button
-        type="button"
-        aria-label="Turn Down"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          onDirection('DOWN');
-        }}
-        className={btnCls}
-      >
-        <ArrowDown className="w-5 h-5" />
-      </button>
     </div>
   );
 };

@@ -83,12 +83,12 @@ export function emptyPowerUps(): ActivePowerUps {
   };
 }
 
-export function defaultCustomization(skin: SnakeSkinId = 'LIME'): SnakeCustomization {
+export function defaultCustomization(skin: SnakeSkinId = 'AZURE'): SnakeCustomization {
   return {
     skin,
-    pattern: 'SPOTTED',
+    pattern: 'SOLID_GLOSS',
     headStyle: 'CLASSIC',
-    eyeStyle: 'FIERCE',
+    eyeStyle: 'CUTE',
     trail: 'NONE',
   };
 }

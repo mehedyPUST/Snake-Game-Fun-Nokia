@@ -59,7 +59,7 @@ interface TopHudBarProps {
 
 const SKIN_DOT_CLASS: Record<SnakeSkinId, string> = {
   LIME: 'bg-[#7CD113]',
-  AZURE: 'bg-[#0EA5E9]',
+  AZURE: 'bg-[#3B6EE8]',
   CRIMSON: 'bg-[#F43F5E]',
   GOLD: 'bg-[#EAB308]',
   VIOLET: 'bg-[#A855F7]',

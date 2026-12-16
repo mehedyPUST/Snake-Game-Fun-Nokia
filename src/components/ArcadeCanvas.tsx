@@ -27,11 +27,13 @@ interface ArcadeCanvasProps {
 interface ActiveJoystick {
   anchorX: number;
   anchorY: number;
+  pivotX: number;
+  pivotY: number;
   currentX: number;
   currentY: number;
   player: 1 | 2;
   lastDir: Direction | null;
-  lastTurnTime: number;
+  hasTurned: boolean;
 }
 
 interface SwipeRipple {
@@ -93,19 +95,19 @@ export const SNAKE_SKINS: Record<SnakeSkinId, SnakeThemeColors> = {
     minimapColor: '#84CC16',
   },
   AZURE: {
-    dorsalTop: '#67E8F9',
-    dorsalMid: '#0284C7',
-    dorsalBottom: '#0C4A6E',
-    bellyLight: '#FEF08A',
-    bellyDark: '#FACC15',
-    bellyStripe: 'rgba(161, 98, 7, 0.5)',
-    spotColor: 'rgba(8, 47, 73, 0.8)',
-    snoutLight: '#7DD3FC',
-    snoutMid: '#0EA5E9',
-    irisOuter: '#9A3412',
-    irisInner: '#F59E0B',
-    rippleRgb: '2, 132, 199',
-    minimapColor: '#38BDF8',
+    dorsalTop: '#6B97FA',
+    dorsalMid: '#3B6EE8',
+    dorsalBottom: '#2246A8',
+    bellyLight: '#93C5FD',
+    bellyDark: '#3B82F6',
+    bellyStripe: 'rgba(30, 58, 138, 0.45)',
+    spotColor: 'rgba(15, 35, 95, 0.65)',
+    snoutLight: '#7CA4FC',
+    snoutMid: '#4A7BF7',
+    irisOuter: '#1E293B',
+    irisInner: '#1D4ED8',
+    rippleRgb: '59, 110, 232',
+    minimapColor: '#3B6EE8',
   },
   CRIMSON: {
     dorsalTop: '#FDA4AF',
@@ -296,8 +298,9 @@ export const PALETTES: Record<DisplayTheme, DisplayPalette> = {
   },
 };
 
-const SWIPE_TRIGGER_PX = 13;
-const JOYSTICK_MAX_RADIUS = 30;
+const SWIPE_FIRST_PX = 8;
+const SWIPE_TURN_PX = 10;
+const JOYSTICK_MAX_RADIUS = 26;
 
 export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
   worldRef,
@@ -516,7 +519,20 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       ctx.save();
       ctx.translate(offsetX + shakeX, offsetY + shakeY);
 
-      // 2. Arena micro-grid (culled to visible viewport)
+      // 2. Arena checkerboard & micro-grid (culled to visible viewport)
+      if (curSettings.theme === 'NOKIA_CLASSIC') {
+        ctx.fillStyle = 'rgba(28, 62, 6, 0.05)';
+        const cStart = Math.max(0, minVisCol);
+        const cEnd = Math.min(world.cols - 1, maxVisCol);
+        const rStart = Math.max(0, minVisRow);
+        const rEnd = Math.min(world.rows - 1, maxVisRow);
+        for (let r = rStart; r <= rEnd; r++) {
+          for (let c = cStart + ((r + cStart) % 2); c <= cEnd; c += 2) {
+            ctx.fillRect(c * cell, r * cell, cell, cell);
+          }
+        }
+      }
+
       ctx.strokeStyle = palette.gridLine;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -817,12 +833,62 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
     joysticksRef.current.set(e.pointerId, {
       anchorX: localX,
       anchorY: localY,
+      pivotX: localX,
+      pivotY: localY,
       currentX: localX,
       currentY: localY,
       player: resolvePlayerForPointer(e.clientX),
       lastDir: null,
-      lastTurnTime: 0,
+      hasTurned: false,
     });
+  };
+
+  const processSwipePoint = (joy: ActiveJoystick, localX: number, localY: number) => {
+    joy.currentX = localX;
+    joy.currentY = localY;
+
+    const dx = localX - joy.pivotX;
+    const dy = localY - joy.pivotY;
+    const dist = Math.hypot(dx, dy);
+    const threshold = joy.hasTurned ? SWIPE_TURN_PX : SWIPE_FIRST_PX;
+
+    if (dist >= threshold) {
+      let dir: Direction;
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        dir = dx > 0 ? 'RIGHT' : 'LEFT';
+      } else {
+        dir = dy > 0 ? 'DOWN' : 'UP';
+      }
+
+      if (dir !== joy.lastDir) {
+        onSwipeTurn(joy.player, dir);
+        triggerSwipeRipple(localX, localY, joy.player, dir);
+        try {
+          navigator.vibrate?.(8);
+        } catch {
+          // Ignore on unsupported devices
+        }
+        joy.lastDir = dir;
+        joy.hasTurned = true;
+        joy.pivotX = localX;
+        joy.pivotY = localY;
+      } else if (dist > 14) {
+        // Slide turn pivot closely behind finger so perpendicular corner turns trigger immediately
+        const keep = 6;
+        const ratio = (dist - keep) / dist;
+        joy.pivotX += dx * ratio;
+        joy.pivotY += dy * ratio;
+      }
+    }
+
+    const adx = localX - joy.anchorX;
+    const ady = localY - joy.anchorY;
+    const adist = Math.hypot(adx, ady);
+    if (adist > JOYSTICK_MAX_RADIUS) {
+      const ratio = (adist - JOYSTICK_MAX_RADIUS) / adist;
+      joy.anchorX += adx * ratio;
+      joy.anchorY += ady * ratio;
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -831,40 +897,29 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
     const rect = containerRef.current?.getBoundingClientRect();
     if (!joy || !rect) return;
 
-    const localX = e.clientX - rect.left;
-    const localY = e.clientY - rect.top;
-    joy.currentX = localX;
-    joy.currentY = localY;
-
-    const dx = localX - joy.anchorX;
-    const dy = localY - joy.anchorY;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist >= SWIPE_TRIGGER_PX) {
-      let dir: Direction;
-      if (Math.abs(dx) >= Math.abs(dy)) {
-        dir = dx > 0 ? 'RIGHT' : 'LEFT';
-      } else {
-        dir = dy > 0 ? 'DOWN' : 'UP';
-      }
-
-      const now = performance.now();
-      if (dir !== joy.lastDir || now - joy.lastTurnTime > 120) {
-        onSwipeTurn(joy.player, dir);
-        triggerSwipeRipple(localX, localY, joy.player, dir);
-        joy.lastDir = dir;
-        joy.lastTurnTime = now;
-      }
-
-      if (dist > JOYSTICK_MAX_RADIUS) {
-        const ratio = (dist - JOYSTICK_MAX_RADIUS) / dist;
-        joy.anchorX += dx * ratio;
-        joy.anchorY += dy * ratio;
-      }
+    const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
+    for (const ev of events) {
+      processSwipePoint(joy, ev.clientX - rect.left, ev.clientY - rect.top);
     }
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const joy = joysticksRef.current.get(e.pointerId);
+    if (e.type === 'pointerup' && joy && !joy.hasTurned && gameState === 'PLAYING') {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (rect) {
+        const localX = e.clientX - rect.left;
+        const localY = e.clientY - rect.top;
+        const dx = localX - joy.pivotX;
+        const dy = localY - joy.pivotY;
+        if (Math.hypot(dx, dy) >= 6) {
+          const dir: Direction =
+            Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP';
+          onSwipeTurn(joy.player, dir);
+          triggerSwipeRipple(localX, localY, joy.player, dir);
+        }
+      }
+    }
     joysticksRef.current.delete(e.pointerId);
   };
 
@@ -875,6 +930,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
+      onContextMenu={(e) => e.preventDefault()}
       className="relative w-full h-full overflow-hidden touch-none select-none cursor-grab active:cursor-grabbing"
     >
       <canvas ref={canvasRef} className="w-full h-full block" />
@@ -1398,10 +1454,10 @@ export function drawCartoonSnake(
   if (len === 0) return;
 
   const custom: SnakeCustomization = snake.customization ?? {
-    skin: snake.skin || (snake.id === 1 ? 'LIME' : 'AZURE'),
-    pattern: 'SPOTTED',
+    skin: snake.skin || (snake.id === 1 ? 'AZURE' : 'CRIMSON'),
+    pattern: 'SOLID_GLOSS',
     headStyle: 'CLASSIC',
-    eyeStyle: 'FIERCE',
+    eyeStyle: 'CUTE',
     trail: 'NONE',
   };
 
@@ -1416,7 +1472,7 @@ export function drawCartoonSnake(
         bellyLight: '#E2E8F0',
         bellyDark: '#94A3B8',
         bellyStripe: 'rgba(51, 65, 85, 0.45)',
-        spotColor: 'rgba(15, 23, 42, 0.6)',
+        spotColor: 'rgba(15, 23, 42, 0.55)',
         snoutLight: '#CBD5E1',
         snoutMid: '#64748B',
         irisOuter: '#475569',
@@ -1465,8 +1521,9 @@ export function drawCartoonSnake(
     spine.push({ x: ix, y: iy, jump });
   }
 
+  // Subtle organic wave only on longer bodies without distorting clean lines
   const slithered = spine.map((pt, i) => {
-    if (i === 0 || i === len - 1 || !snake.alive) return pt;
+    if (i === 0 || i >= len - 2 || !snake.alive) return pt;
     const prev = spine[i - 1];
     const next = spine[i + 1];
     if (pt.jump || next.jump) return pt;
@@ -1476,202 +1533,260 @@ export function drawCartoonSnake(
     const nx = -ty / mag;
     const ny = tx / mag;
     const edgeDamp = Math.sin((i / (len - 1)) * Math.PI);
-    const wave = Math.sin(animTick * 0.14 - i * 0.95) * (cell * 0.08) * edgeDamp;
+    const wave = Math.sin(animTick * 0.12 - i * 0.85) * (cell * 0.025) * edgeDamp;
     return { x: pt.x + nx * wave, y: pt.y + ny * wave, jump: pt.jump };
   });
 
-  const samples: { x: number; y: number; segIndex: number; tNorm: number; angle: number }[] = [];
-  const SUB_STEPS = fastRender ? 3 : 5;
+  // Group spine into contiguous chains (split across portal/wall wraps)
+  const chains: { x: number; y: number }[][] = [];
+  let currentChain: { x: number; y: number }[] = [];
+  for (let i = 0; i < slithered.length; i++) {
+    const pt = slithered[i];
+    if (pt.jump && currentChain.length > 0) {
+      chains.push(currentChain);
+      currentChain = [];
+    }
+    currentChain.push({ x: pt.x, y: pt.y });
+  }
+  if (currentChain.length > 0) chains.push(currentChain);
 
-  for (let i = 0; i < slithered.length - 1; i++) {
-    const curr = slithered[i];
-    const next = slithered[i + 1];
-    if (next.jump) continue;
+  const traceSmoothChain = (pts: { x: number; y: number }[], ox = 0, oy = 0) => {
+    if (pts.length === 0) return;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x + ox, pts[0].y + oy);
+    if (pts.length === 1) {
+      ctx.lineTo(pts[0].x + ox + 0.1, pts[0].y + oy);
+      return;
+    }
+    if (pts.length === 2) {
+      ctx.lineTo(pts[1].x + ox, pts[1].y + oy);
+      return;
+    }
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) * 0.5 + ox;
+      const my = (pts[i].y + pts[i + 1].y) * 0.5 + oy;
+      ctx.quadraticCurveTo(pts[i].x + ox, pts[i].y + oy, mx, my);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x + ox, last.y + oy);
+  };
 
-    const pStart =
-      i === 0 || slithered[i].jump
-        ? curr
-        : { x: (slithered[i - 1].x + curr.x) * 0.5, y: (slithered[i - 1].y + curr.y) * 0.5 };
-    const pCtrl = curr;
-    const pEnd =
-      i === slithered.length - 2 || slithered[i + 2]?.jump
-        ? next
-        : { x: (curr.x + next.x) * 0.5, y: (curr.y + next.y) * 0.5 };
-
-    for (let s = 0; s < SUB_STEPS; s++) {
-      const u = s / SUB_STEPS;
-      const inv = 1 - u;
-      const qx = inv * inv * pStart.x + 2 * inv * u * pCtrl.x + u * u * pEnd.x;
-      const qy = inv * inv * pStart.y + 2 * inv * u * pCtrl.y + u * u * pEnd.y;
-      const dtx = 2 * inv * (pCtrl.x - pStart.x) + 2 * u * (pEnd.x - pCtrl.x);
-      const dty = 2 * inv * (pCtrl.y - pStart.y) + 2 * u * (pEnd.y - pCtrl.y);
-      const angle = Math.atan2(-dty, -dtx);
-      const segIndex = i + u;
-      const tNorm = segIndex / Math.max(1, len - 1);
-      samples.push({ x: qx, y: qy, segIndex, tNorm, angle });
+  // Compute cute curled tail points extending gently from the final tail segment
+  const curlPoints: { x: number; y: number; r: number }[] = [];
+  const lastChain = chains[chains.length - 1];
+  if (lastChain && lastChain.length >= 2) {
+    const tailPt = lastChain[lastChain.length - 1];
+    const prevTail = lastChain[lastChain.length - 2];
+    const vx = tailPt.x - prevTail.x;
+    const vy = tailPt.y - prevTail.y;
+    const vmag = Math.hypot(vx, vy) || 1;
+    const tx = vx / vmag;
+    const ty = vy / vmag;
+    // Consistent rotational normal (curls down when heading right, right when heading up, etc.)
+    const nx = ty;
+    const ny = -tx;
+    const baseR = cell * 0.365;
+    const curlR = cell * 0.24;
+    const cx = tailPt.x + nx * curlR;
+    const cy = tailPt.y + ny * curlR;
+    const startAng = Math.atan2(-ny, -nx);
+    const steps = 6;
+    for (let s = 0; s <= steps; s++) {
+      const f = s / steps;
+      const ang = startAng - f * (Math.PI * 0.92);
+      const rad = curlR * (1 - f * 0.18);
+      curlPoints.push({
+        x: cx + Math.cos(ang) * rad,
+        y: cy + Math.sin(ang) * rad,
+        r: baseR * (1 - f * 0.42),
+      });
     }
   }
 
-  const tailPt = slithered[slithered.length - 1];
-  const prevTailPt = slithered[Math.max(0, slithered.length - 2)];
-  samples.push({
-    x: tailPt.x,
-    y: tailPt.y,
-    segIndex: len - 1,
-    tNorm: 1,
-    angle: Math.atan2(prevTailPt.y - tailPt.y, prevTailPt.x - tailPt.x),
-  });
-
-  const radiusAt = (segIndex: number, tNorm: number): number => {
-    let base: number;
-    if (tNorm < 0.12) {
-      base = cell * (0.31 + 0.105 * (tNorm / 0.12));
-    } else {
-      const tailFactor = Math.pow((tNorm - 0.12) / 0.88, 1.4);
-      base = cell * (0.415 - 0.305 * tailFactor);
-    }
-
-    let pulseBoost = 0;
-    for (const pIdx of snake.eatPulses) {
-      const interpPulse = pIdx + t;
-      const dist = Math.abs(segIndex - interpPulse);
-      if (dist < 1.35) {
-        pulseBoost = Math.max(pulseBoost, (1 - dist / 1.35) * cell * 0.085);
-      }
-    }
-    return base + pulseBoost;
-  };
+  const bodyWidth = cell * 0.73;
 
   ctx.save();
   if (isGhost) {
-    ctx.globalAlpha = 0.52;
+    ctx.globalAlpha = 0.54;
   }
 
-  // Pass 1: Soft ambient ground shadow (or Frenzy gold halo)
-  ctx.fillStyle = isFrenzy ? 'rgba(245, 158, 11, 0.34)' : palette.shadowColor;
-  ctx.beginPath();
-  for (let i = samples.length - 1; i >= 0; i--) {
-    const s = samples[i];
-    const r = radiusAt(s.segIndex, s.tNorm);
-    const sx = isFrenzy ? s.x : s.x + cell * 0.07;
-    const sy = isFrenzy ? s.y : s.y + cell * 0.14;
-    const rad = isFrenzy ? r * 1.24 : r * 1.04;
-    ctx.moveTo(sx + rad, sy);
-    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+  // Pass 1: Clean unified ground shadow (or Frenzy aura)
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = isFrenzy ? 'rgba(245, 158, 11, 0.36)' : palette.shadowColor;
+  ctx.lineWidth = isFrenzy ? cell * 0.94 : bodyWidth * 1.03;
+  const shX = isFrenzy ? 0 : cell * 0.04;
+  const shY = isFrenzy ? 0 : cell * 0.11;
+  for (const chain of chains) {
+    traceSmoothChain(chain, shX, shY);
+    ctx.stroke();
   }
-  ctx.fill();
-
-  // Pass 2: Layered 3D tubular body + custom scale patterns
-  for (let i = samples.length - 1; i >= 2; i--) {
-    const s = samples[i];
-    const r = radiusAt(s.segIndex, s.tNorm);
-
-    ctx.fillStyle = colors.dorsalBottom;
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = colors.dorsalMid;
-    ctx.beginPath();
-    ctx.arc(s.x - r * 0.08, s.y - r * 0.1, r * 0.86, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = colors.dorsalTop;
-    ctx.beginPath();
-    ctx.arc(s.x - r * 0.24, s.y - r * 0.3, r * 0.44, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (s.tNorm < 0.96) {
-      const bellyR = r * 0.54;
-      const bx = s.x + Math.sin(s.angle) * (r * 0.36);
-      const by = s.y - Math.cos(s.angle) * (r * 0.36) + r * 0.16;
-
-      ctx.fillStyle = colors.bellyLight;
+  if (curlPoints.length > 0) {
+    ctx.fillStyle = isFrenzy ? 'rgba(245, 158, 11, 0.36)' : palette.shadowColor;
+    for (const cp of curlPoints) {
       ctx.beginPath();
-      ctx.ellipse(bx, by, r * 0.46, bellyR * 0.7, s.angle, 0, Math.PI * 2);
+      ctx.arc(cp.x + shX, cp.y + shY, cp.r * (isFrenzy ? 1.24 : 1.02), 0, Math.PI * 2);
       ctx.fill();
-
-      if (i % 2 === 0) {
-        ctx.strokeStyle = colors.bellyStripe;
-        ctx.lineWidth = Math.max(1, cell * 0.038);
-        ctx.beginPath();
-        const nx = -Math.sin(s.angle);
-        const ny = Math.cos(s.angle);
-        ctx.moveTo(bx - nx * bellyR * 0.42, by - ny * bellyR * 0.42);
-        ctx.lineTo(bx + nx * bellyR * 0.42, by + ny * bellyR * 0.42);
-        ctx.stroke();
-      }
     }
+  }
 
-    // Custom Scale Patterns
-    if (snake.alive && s.tNorm > 0.05 && s.tNorm < 0.92) {
-      if (custom.pattern === 'SPOTTED' && i % 3 === 1) {
-        const side = (Math.floor(i / 3) % 2 === 0 ? 1 : -1) * 0.32;
-        const spotSize = r * (0.22 + ((i * 7) % 3) * 0.05);
-        const sx = s.x - Math.sin(s.angle) * (r * side);
-        const sy = s.y + Math.cos(s.angle) * (r * side) - r * 0.18;
-        ctx.fillStyle = colors.spotColor;
-        ctx.beginPath();
-        ctx.ellipse(sx, sy, spotSize * 1.2, spotSize * 0.85, s.angle, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (custom.pattern === 'STRIPED' && i % 4 === 0) {
-        ctx.strokeStyle = colors.spotColor;
-        ctx.lineWidth = Math.max(1.5, r * 0.28);
-        ctx.lineCap = 'round';
-        const nx = -Math.sin(s.angle);
-        const ny = Math.cos(s.angle);
-        ctx.beginPath();
-        ctx.moveTo(s.x - nx * r * 0.55, s.y - ny * r * 0.55);
-        ctx.lineTo(s.x + nx * r * 0.55, s.y + ny * r * 0.55);
-        ctx.stroke();
-      } else if (custom.pattern === 'DIAMOND' && i % 4 === 2) {
-        ctx.save();
-        ctx.translate(s.x, s.y - r * 0.12);
-        ctx.rotate(s.angle);
-        ctx.fillStyle = colors.spotColor;
-        const d = r * 0.42;
-        ctx.beginPath();
-        ctx.moveTo(d, 0);
-        ctx.lineTo(0, -d * 0.72);
-        ctx.lineTo(-d, 0);
-        ctx.lineTo(0, d * 0.72);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      } else if (custom.pattern === 'NEON_SPINE') {
-        ctx.fillStyle = colors.bellyLight;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y - r * 0.12, r * 0.22, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (custom.pattern === 'CAMO' && i % 2 === 0) {
-        const offsetAngle = s.angle + (i % 4 === 0 ? 0.6 : -0.6);
-        const sx = s.x + Math.cos(offsetAngle) * r * 0.3;
-        const sy = s.y + Math.sin(offsetAngle) * r * 0.3;
-        ctx.fillStyle = i % 6 === 0 ? colors.bellyDark : colors.spotColor;
-        ctx.beginPath();
-        ctx.ellipse(sx, sy, r * 0.34, r * 0.22, offsetAngle, 0, Math.PI * 2);
-        ctx.fill();
+  // Pass 2: Subtle underside depth rim
+  ctx.strokeStyle = colors.dorsalBottom;
+  ctx.lineWidth = bodyWidth * 1.03;
+  for (const chain of chains) {
+    traceSmoothChain(chain, 0, cell * 0.042);
+    ctx.stroke();
+  }
+  if (curlPoints.length > 0) {
+    ctx.fillStyle = colors.dorsalBottom;
+    for (const cp of curlPoints) {
+      ctx.beginPath();
+      ctx.arc(cp.x, cp.y + cell * 0.042, cp.r * 1.02, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Pass 3: Main sleek continuous vector body
+  ctx.strokeStyle = colors.dorsalMid;
+  ctx.lineWidth = bodyWidth;
+  for (const chain of chains) {
+    traceSmoothChain(chain, 0, 0);
+    ctx.stroke();
+  }
+  if (curlPoints.length > 0) {
+    ctx.fillStyle = colors.dorsalMid;
+    for (const cp of curlPoints) {
+      ctx.beginPath();
+      ctx.arc(cp.x, cp.y, cp.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Pass 4: Sleek top sheen (or Neon Spine) + Eat bulge pulses
+  if (custom.pattern === 'NEON_SPINE' && snake.alive) {
+    ctx.save();
+    ctx.globalAlpha = isGhost ? 0.35 : 0.72;
+    ctx.strokeStyle = colors.bellyLight;
+    ctx.lineWidth = cell * 0.22;
+    for (const chain of chains) {
+      traceSmoothChain(chain, 0, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (custom.pattern === 'SOLID_GLOSS') {
+    ctx.save();
+    ctx.globalAlpha = isGhost ? 0.16 : 0.28;
+    ctx.strokeStyle = colors.dorsalTop;
+    ctx.lineWidth = cell * 0.22;
+    for (const chain of chains) {
+      traceSmoothChain(chain, -cell * 0.04, -cell * 0.11);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Traveling food bulge pulses
+  if (snake.eatPulses.length > 0 && slithered.length > 1) {
+    ctx.fillStyle = colors.dorsalMid;
+    for (const pIdx of snake.eatPulses) {
+      const fIdx = Math.max(0, Math.min(slithered.length - 1, pIdx + t));
+      const i0 = Math.floor(fIdx);
+      const i1 = Math.min(slithered.length - 1, i0 + 1);
+      const frac = fIdx - i0;
+      const p0 = slithered[i0];
+      const p1 = slithered[i1];
+      if (p1.jump) continue;
+      const bx = p0.x + (p1.x - p0.x) * frac;
+      const by = p0.y + (p1.y - p0.y) * frac;
+      ctx.beginPath();
+      ctx.arc(bx, by, cell * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Pass 5: Crisp vector custom patterns (when non-smooth pattern is chosen in Snake Studio)
+  if (snake.alive && custom.pattern !== 'SOLID_GLOSS' && custom.pattern !== 'NEON_SPINE') {
+    const subSteps = fastRender ? 2 : 3;
+    let sampleCounter = 0;
+    for (let i = 0; i < slithered.length - 1; i++) {
+      const curr = slithered[i];
+      const next = slithered[i + 1];
+      if (next.jump) continue;
+      const segAngle = Math.atan2(next.y - curr.y, next.x - curr.x);
+      for (let s = 0; s < subSteps; s++) {
+        sampleCounter++;
+        const u = s / subSteps;
+        const px = curr.x + (next.x - curr.x) * u;
+        const py = curr.y + (next.y - curr.y) * u;
+        const r = bodyWidth * 0.48;
+        if (i === 0 && s === 0) continue;
+
+        if (custom.pattern === 'SPOTTED' && sampleCounter % 2 === 1) {
+          const side = (sampleCounter % 4 === 1 ? 1 : -1) * 0.34;
+          const sx = px - Math.sin(segAngle) * (r * side);
+          const sy = py + Math.cos(segAngle) * (r * side);
+          ctx.fillStyle = colors.spotColor;
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, r * 0.3, r * 0.22, segAngle, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (custom.pattern === 'STRIPED' && sampleCounter % 3 === 0) {
+          ctx.strokeStyle = colors.spotColor;
+          ctx.lineWidth = Math.max(1.5, r * 0.28);
+          ctx.lineCap = 'round';
+          const nx = -Math.sin(segAngle);
+          const ny = Math.cos(segAngle);
+          ctx.beginPath();
+          ctx.moveTo(px - nx * r * 0.56, py - ny * r * 0.56);
+          ctx.lineTo(px + nx * r * 0.56, py + ny * r * 0.56);
+          ctx.stroke();
+        } else if (custom.pattern === 'DIAMOND' && sampleCounter % 3 === 1) {
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(segAngle);
+          ctx.fillStyle = colors.spotColor;
+          const d = r * 0.46;
+          ctx.beginPath();
+          ctx.moveTo(d, 0);
+          ctx.lineTo(0, -d * 0.72);
+          ctx.lineTo(-d, 0);
+          ctx.lineTo(0, d * 0.72);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        } else if (custom.pattern === 'CAMO' && sampleCounter % 2 === 0) {
+          const offsetAng = segAngle + (sampleCounter % 4 === 0 ? 0.55 : -0.55);
+          const sx = px + Math.cos(offsetAng) * r * 0.28;
+          const sy = py + Math.sin(offsetAng) * r * 0.28;
+          ctx.fillStyle = sampleCounter % 6 === 0 ? colors.dorsalTop : colors.spotColor;
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, r * 0.34, r * 0.22, offsetAng, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
   }
 
-  // Pass 3: 3D Head with Custom Head Style, Eye Style, & Flicking Tongue
+  // Pass 6: Rounded Head + Expressive Bulging Eyes + Forked Red Tongue
   const head = slithered[0];
-  let headAngle =
-    snake.direction === 'RIGHT'
-      ? 0
-      : snake.direction === 'DOWN'
-      ? Math.PI / 2
-      : snake.direction === 'LEFT'
-      ? Math.PI
-      : -Math.PI / 2;
+  const dirToAngle = (d: Direction) =>
+    d === 'RIGHT' ? 0 : d === 'DOWN' ? Math.PI / 2 : d === 'LEFT' ? Math.PI : -Math.PI / 2;
 
+  let headAngle = dirToAngle(snake.direction);
   if (slithered.length > 1 && !slithered[1].jump) {
     const dx = head.x - slithered[1].x;
     const dy = head.y - slithered[1].y;
     if (Math.hypot(dx, dy) > 1) {
       headAngle = Math.atan2(dy, dx);
     }
+  }
+
+  // Instant visual turn anticipation when a turn is buffered
+  if (snake.alive && snake.inputQueue.length > 0) {
+    const qAng = dirToAngle(snake.inputQueue[0]);
+    let diff = qAng - headAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    headAngle += diff * 0.22;
   }
 
   let lookAngle = headAngle;
@@ -1754,199 +1869,194 @@ function drawCartoonHead(
   animTick: number,
   custom: SnakeCustomization
 ) {
-  const r = cell * 0.54;
+  const r = cell * 0.48;
 
   ctx.save();
   ctx.translate(hx, hy);
   ctx.rotate(angle);
 
-  // Periodic flicking forked tongue when alive
+  // Sleek red forked tongue extending cleanly out of the front snout
   if (alive) {
-    const cycle = animTick % 88;
-    if (cycle < 18) {
-      const ext = Math.sin((cycle / 18) * Math.PI) * (r * 0.68);
-      ctx.strokeStyle = '#FB7185';
-      ctx.lineWidth = Math.max(1.3, cell * 0.045);
-      ctx.lineCap = 'round';
+    const cycle = animTick % 84;
+    const ext =
+      cycle < 34
+        ? Math.sin((cycle / 34) * Math.PI) * (r * 1.15)
+        : r * 0.22;
+    if (ext > r * 0.14) {
+      const startX = r * 0.88;
+      const tipX = startX + ext;
+      const notchX = tipX - r * 0.2;
+      const baseHalf = Math.max(1.2, cell * 0.042);
+      const tipHalf = Math.max(2.1, cell * 0.088);
+
+      ctx.fillStyle = '#DC2626';
       ctx.beginPath();
-      ctx.moveTo(r * 1.05, 0);
-      ctx.lineTo(r * 1.05 + ext, 0);
-      ctx.lineTo(r * 1.05 + ext + r * 0.18, -r * 0.16);
-      ctx.moveTo(r * 1.05 + ext, 0);
-      ctx.lineTo(r * 1.05 + ext + r * 0.18, r * 0.16);
-      ctx.stroke();
+      ctx.moveTo(startX, -baseHalf);
+      ctx.lineTo(tipX, -tipHalf);
+      ctx.lineTo(notchX, 0);
+      ctx.lineTo(tipX, tipHalf);
+      ctx.lineTo(startX, baseHalf);
+      ctx.closePath();
+      ctx.fill();
     }
   }
 
+  // Soft head shadow
   ctx.fillStyle = shadowColor;
   ctx.beginPath();
-  ctx.ellipse(cell * 0.06, cell * 0.14, r * 1.15, r * 0.94, 0, 0, Math.PI * 2);
+  ctx.ellipse(cell * 0.04, cell * 0.11, r * 1.12, r * 0.98, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Viper Horns (behind head outline)
+  // Optional Viper Horns behind head
   if (custom.headStyle === 'VIPER_HORNS') {
     ctx.fillStyle = colors.bellyDark;
     ctx.strokeStyle = colors.dorsalBottom;
     ctx.lineWidth = Math.max(1.2, cell * 0.04);
     for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.moveTo(-r * 0.25, side * r * 0.65);
-      ctx.lineTo(-r * 0.98, side * r * 1.08);
-      ctx.lineTo(-r * 0.62, side * r * 0.45);
+      ctx.moveTo(-r * 0.18, side * r * 0.65);
+      ctx.lineTo(-r * 0.95, side * r * 1.12);
+      ctx.lineTo(-r * 0.56, side * r * 0.42);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
     }
   }
 
-  ctx.fillStyle = colors.dorsalMid;
-  ctx.beginPath();
-  ctx.moveTo(r * 1.18, 0);
-  ctx.bezierCurveTo(r * 1.15, -r * 0.56, r * 0.45, -r * 0.96, -r * 0.28, -r * 0.92);
-  ctx.bezierCurveTo(-r * 0.82, -r * 0.88, -r * 0.96, -r * 0.36, -r * 0.85, 0);
-  ctx.bezierCurveTo(-r * 0.96, r * 0.36, -r * 0.82, r * 0.88, -r * 0.28, r * 0.92);
-  ctx.bezierCurveTo(r * 0.45, r * 0.96, r * 1.15, r * 0.56, r * 1.18, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = colors.snoutMid;
-  ctx.beginPath();
-  ctx.ellipse(r * 0.62, 0, r * 0.52, r * 0.64, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = colors.snoutLight;
-  ctx.beginPath();
-  ctx.ellipse(r * 0.64, -r * 0.12, r * 0.34, r * 0.4, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = colors.spotColor;
-  ctx.beginPath();
-  ctx.arc(-r * 0.15, -r * 0.68, r * 0.08, 0, Math.PI * 2);
-  ctx.arc(-r * 0.15, r * 0.68, r * 0.08, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = colors.dorsalBottom;
-  ctx.lineWidth = Math.max(1.3, cell * 0.045);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.arc(r * 0.64, 0, r * 0.46, -0.78, 0.78);
-  ctx.stroke();
-
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.moveTo(r * 0.94, -r * 0.32);
-  ctx.lineTo(r * 1.07, -r * 0.26);
-  ctx.lineTo(r * 0.92, -r * 0.19);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.beginPath();
-  ctx.moveTo(r * 0.94, r * 0.32);
-  ctx.lineTo(r * 1.07, r * 0.26);
-  ctx.lineTo(r * 0.92, r * 0.19);
-  ctx.closePath();
-  ctx.fill();
-
+  // Subtle underside shade on head
   ctx.fillStyle = colors.dorsalBottom;
   ctx.beginPath();
-  ctx.ellipse(r * 0.88, -r * 0.17, r * 0.065, r * 0.045, 0.25, 0, Math.PI * 2);
-  ctx.ellipse(r * 0.88, r * 0.17, r * 0.065, r * 0.045, -0.25, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.08, cell * 0.038, r * 1.06, r * 0.95, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Eyes by custom EyeStyle
+  // Clean rounded head capsule (Google Snake silhouette)
+  ctx.fillStyle = colors.dorsalMid;
+  ctx.beginPath();
+  ctx.ellipse(r * 0.08, 0, r * 1.04, r * 0.92, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle snout top highlight
+  ctx.save();
+  ctx.globalAlpha = 0.24;
+  ctx.fillStyle = colors.dorsalTop;
+  ctx.beginPath();
+  ctx.ellipse(r * 0.28, -r * 0.18, r * 0.48, r * 0.34, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Two tiny dark nostril dots near snout tip
+  ctx.fillStyle = colors.dorsalBottom;
+  ctx.beginPath();
+  ctx.arc(r * 0.72, -r * 0.18, Math.max(1.2, cell * 0.038), 0, Math.PI * 2);
+  ctx.arc(r * 0.72, r * 0.18, Math.max(1.2, cell * 0.038), 0, Math.PI * 2);
+  ctx.fill();
+
+  // Prominent bulging rounded eyes perched on the head
   const eyePositions = [
-    { ex: r * 0.08, ey: -r * 0.4 },
-    { ex: r * 0.08, ey: r * 0.4 },
+    { ex: -r * 0.02, ey: -r * 0.54 },
+    { ex: -r * 0.02, ey: r * 0.54 },
   ];
-  const eyeScale = custom.eyeStyle === 'CUTE' ? 1.18 : 1;
-  const eyeRx = r * 0.34 * eyeScale;
-  const eyeRy = r * 0.28 * eyeScale;
+  const eyeScale = custom.eyeStyle === 'CUTE' ? 1.08 : 1;
+  const socketR = r * 0.44 * eyeScale;
+  const scleraR = r * 0.32 * eyeScale;
 
   const relLook = lookAngle - angle;
-  const pupilShiftX = Math.cos(relLook) * (eyeRx * 0.24);
-  const pupilShiftY = Math.sin(relLook) * (eyeRy * 0.24);
+  const pupilShiftX = Math.cos(relLook) * (scleraR * 0.32);
+  const pupilShiftY = Math.sin(relLook) * (scleraR * 0.32);
 
   if (custom.headStyle === 'MECHA_VISOR' && alive) {
     ctx.fillStyle = '#0F172A';
-    roundRectPath(ctx, -r * 0.16, -r * 0.68, r * 0.5, r * 1.36, r * 0.2);
+    roundRectPath(ctx, -r * 0.22, -r * 0.76, r * 0.52, r * 1.52, r * 0.22);
     ctx.fill();
     ctx.fillStyle = '#38BDF8';
-    roundRectPath(ctx, -r * 0.05, -r * 0.56, r * 0.28, r * 1.12, r * 0.12);
+    roundRectPath(ctx, -r * 0.11, -r * 0.64, r * 0.3, r * 1.28, r * 0.14);
     ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    ctx.fillRect(r * 0.02, -r * 0.48, r * 0.08, r * 0.42);
+    ctx.fillRect(-r * 0.03, -r * 0.52, r * 0.08, r * 0.44);
   } else {
     for (const { ex, ey } of eyePositions) {
-      ctx.fillStyle = colors.dorsalBottom;
+      // Colored outer eye-dome socket protruding cleanly from head silhouette
+      ctx.fillStyle = colors.dorsalMid;
       ctx.beginPath();
-      ctx.ellipse(ex, ey, eyeRx * 1.15, eyeRy * 1.18, 0, 0, Math.PI * 2);
+      ctx.arc(ex, ey, socketR, 0, Math.PI * 2);
       ctx.fill();
 
       if (alive) {
         if (custom.eyeStyle === 'CYBER') {
           ctx.fillStyle = '#090D16';
           ctx.beginPath();
-          ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
+          ctx.arc(ex, ey, scleraR, 0, Math.PI * 2);
           ctx.fill();
 
           ctx.fillStyle = '#38BDF8';
           ctx.beginPath();
-          ctx.arc(ex + pupilShiftX, ey + pupilShiftY, eyeRy * 0.55, 0, Math.PI * 2);
+          ctx.arc(ex + pupilShiftX, ey + pupilShiftY, scleraR * 0.58, 0, Math.PI * 2);
           ctx.fill();
 
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.arc(ex + pupilShiftX, ey + pupilShiftY, eyeRy * 0.22, 0, Math.PI * 2);
+          ctx.arc(ex + pupilShiftX, ey + pupilShiftY, scleraR * 0.24, 0, Math.PI * 2);
           ctx.fill();
         } else {
+          // Crisp white eyeball
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
+          ctx.arc(ex, ey, scleraR, 0, Math.PI * 2);
           ctx.fill();
 
           const ix = ex + pupilShiftX;
           const iy = ey + pupilShiftY;
-          ctx.fillStyle = colors.irisInner;
-          ctx.beginPath();
-          ctx.arc(ix, iy, eyeRy * 0.64, 0, Math.PI * 2);
-          ctx.fill();
 
-          ctx.fillStyle = '#090D16';
+          if (custom.eyeStyle === 'FIERCE') {
+            ctx.fillStyle = colors.irisInner;
+            ctx.beginPath();
+            ctx.arc(ix, iy, scleraR * 0.62, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          ctx.fillStyle = '#0B1324';
           ctx.beginPath();
           if (custom.eyeStyle === 'SLIT') {
-            ctx.ellipse(ix, iy, eyeRy * 0.22, eyeRy * 0.56, 0, 0, Math.PI * 2);
+            ctx.ellipse(ix, iy, scleraR * 0.24, scleraR * 0.62, 0, 0, Math.PI * 2);
           } else {
-            ctx.arc(ix, iy, eyeRy * (custom.eyeStyle === 'CUTE' ? 0.45 : 0.36), 0, Math.PI * 2);
+            ctx.arc(ix, iy, scleraR * (custom.eyeStyle === 'CUTE' ? 0.52 : 0.38), 0, Math.PI * 2);
           }
           ctx.fill();
 
+          // Tiny crisp light reflection
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.arc(ix - eyeRy * 0.18, iy - eyeRy * 0.2, Math.max(1, cell * 0.036), 0, Math.PI * 2);
+          ctx.arc(
+            ix - scleraR * 0.16,
+            iy - scleraR * 0.16,
+            Math.max(0.9, cell * 0.032),
+            0,
+            Math.PI * 2
+          );
           ctx.fill();
         }
       } else {
         ctx.fillStyle = '#F1F5F9';
         ctx.beginPath();
-        ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
+        ctx.arc(ex, ey, scleraR, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.strokeStyle = '#0F172A';
         ctx.lineWidth = Math.max(1.5, cell * 0.055);
         ctx.beginPath();
-        ctx.moveTo(ex - eyeRx * 0.45, ey - eyeRy * 0.45);
-        ctx.lineTo(ex + eyeRx * 0.45, ey + eyeRy * 0.45);
-        ctx.moveTo(ex + eyeRx * 0.45, ey - eyeRy * 0.45);
-        ctx.lineTo(ex - eyeRx * 0.45, ey + eyeRy * 0.45);
+        ctx.moveTo(ex - scleraR * 0.45, ey - scleraR * 0.45);
+        ctx.lineTo(ex + scleraR * 0.45, ey + scleraR * 0.45);
+        ctx.moveTo(ex + scleraR * 0.45, ey - scleraR * 0.45);
+        ctx.lineTo(ex - scleraR * 0.45, ey + scleraR * 0.45);
         ctx.stroke();
       }
     }
   }
 
-  // Royal Crown crest
+  // Optional Royal Crown crest
   if (custom.headStyle === 'CROWNED') {
     ctx.save();
-    ctx.translate(-r * 0.36, 0);
+    ctx.translate(-r * 0.45, 0);
     ctx.fillStyle = '#FACC15';
     ctx.strokeStyle = '#92400E';
     ctx.lineWidth = Math.max(1, cell * 0.035);
