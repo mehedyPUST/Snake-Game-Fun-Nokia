@@ -95,19 +95,19 @@ export const SNAKE_SKINS: Record<SnakeSkinId, SnakeThemeColors> = {
     minimapColor: '#84CC16',
   },
   AZURE: {
-    dorsalTop: '#6B97FA',
-    dorsalMid: '#3B6EE8',
-    dorsalBottom: '#2246A8',
+    dorsalTop: '#7BA3FC',
+    dorsalMid: '#3C6BE0',
+    dorsalBottom: '#2349AD',
     bellyLight: '#93C5FD',
     bellyDark: '#3B82F6',
     bellyStripe: 'rgba(30, 58, 138, 0.45)',
     spotColor: 'rgba(15, 35, 95, 0.65)',
-    snoutLight: '#7CA4FC',
-    snoutMid: '#4A7BF7',
+    snoutLight: '#739DFC',
+    snoutMid: '#5683F8',
     irisOuter: '#1E293B',
     irisInner: '#1D4ED8',
-    rippleRgb: '59, 110, 232',
-    minimapColor: '#3B6EE8',
+    rippleRgb: '60, 107, 224',
+    minimapColor: '#4E7CF6',
   },
   CRIMSON: {
     dorsalTop: '#FDA4AF',
@@ -233,20 +233,20 @@ export const SNAKE_SKINS: Record<SnakeSkinId, SnakeThemeColors> = {
 
 export const PALETTES: Record<DisplayTheme, DisplayPalette> = {
   NOKIA_CLASSIC: {
-    bgCenter: '#E2F0B6',
-    bgEdge: '#BED878',
-    gridLine: 'rgba(26, 52, 8, 0.065)',
-    lcdDot: 'rgba(22, 46, 6, 0.045)',
-    solidBorder: '#1E3A08',
-    wrapBorder: 'rgba(30, 58, 8, 0.45)',
-    shadowColor: 'rgba(20, 42, 6, 0.24)',
+    bgCenter: '#B3DF58',
+    bgEdge: '#9FD044',
+    gridLine: 'rgba(65, 108, 20, 0.08)',
+    lcdDot: 'rgba(65, 108, 20, 0.025)',
+    solidBorder: '#4A752C',
+    wrapBorder: 'rgba(58, 96, 30, 0.5)',
+    shadowColor: 'rgba(35, 62, 12, 0.22)',
     p1: SNAKE_SKINS.LIME,
     p2: SNAKE_SKINS.AZURE,
     obstacleTop: '#475569',
     obstacleBottom: '#1E293B',
     obstacleRim: 'rgba(255, 255, 255, 0.35)',
     obstacleCenter: 'rgba(15, 23, 42, 0.68)',
-    popupBg: 'rgba(15, 32, 5, 0.82)',
+    popupBg: 'rgba(20, 42, 8, 0.85)',
   },
   NOKIA_SAPPHIRE: {
     bgCenter: '#16355C',
@@ -521,7 +521,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
 
       // 2. Arena checkerboard & micro-grid (culled to visible viewport)
       if (curSettings.theme === 'NOKIA_CLASSIC') {
-        ctx.fillStyle = 'rgba(28, 62, 6, 0.05)';
+        ctx.fillStyle = 'rgba(115, 165, 25, 0.26)';
         const cStart = Math.max(0, minVisCol);
         const cEnd = Math.min(world.cols - 1, maxVisCol);
         const rStart = Math.max(0, minVisRow);
@@ -1571,39 +1571,8 @@ export function drawCartoonSnake(
     ctx.lineTo(last.x + ox, last.y + oy);
   };
 
-  // Compute cute curled tail points extending gently from the final tail segment
-  const curlPoints: { x: number; y: number; r: number }[] = [];
-  const lastChain = chains[chains.length - 1];
-  if (lastChain && lastChain.length >= 2) {
-    const tailPt = lastChain[lastChain.length - 1];
-    const prevTail = lastChain[lastChain.length - 2];
-    const vx = tailPt.x - prevTail.x;
-    const vy = tailPt.y - prevTail.y;
-    const vmag = Math.hypot(vx, vy) || 1;
-    const tx = vx / vmag;
-    const ty = vy / vmag;
-    // Consistent rotational normal (curls down when heading right, right when heading up, etc.)
-    const nx = ty;
-    const ny = -tx;
-    const baseR = cell * 0.365;
-    const curlR = cell * 0.24;
-    const cx = tailPt.x + nx * curlR;
-    const cy = tailPt.y + ny * curlR;
-    const startAng = Math.atan2(-ny, -nx);
-    const steps = 6;
-    for (let s = 0; s <= steps; s++) {
-      const f = s / steps;
-      const ang = startAng - f * (Math.PI * 0.92);
-      const rad = curlR * (1 - f * 0.18);
-      curlPoints.push({
-        x: cx + Math.cos(ang) * rad,
-        y: cy + Math.sin(ang) * rad,
-        r: baseR * (1 - f * 0.42),
-      });
-    }
-  }
-
-  const bodyWidth = cell * 0.73;
+  // Smooth clean cylindrical body with subtle head-to-tail gradient (matching reference)
+  const bodyWidth = cell * 0.72;
 
   ctx.save();
   if (isGhost) {
@@ -1614,52 +1583,41 @@ export function drawCartoonSnake(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = isFrenzy ? 'rgba(245, 158, 11, 0.36)' : palette.shadowColor;
-  ctx.lineWidth = isFrenzy ? cell * 0.94 : bodyWidth * 1.03;
-  const shX = isFrenzy ? 0 : cell * 0.04;
-  const shY = isFrenzy ? 0 : cell * 0.11;
+  ctx.lineWidth = isFrenzy ? cell * 0.94 : bodyWidth * 1.02;
+  const shX = isFrenzy ? 0 : cell * 0.03;
+  const shY = isFrenzy ? 0 : cell * 0.1;
   for (const chain of chains) {
     traceSmoothChain(chain, shX, shY);
     ctx.stroke();
   }
-  if (curlPoints.length > 0) {
-    ctx.fillStyle = isFrenzy ? 'rgba(245, 158, 11, 0.36)' : palette.shadowColor;
-    for (const cp of curlPoints) {
-      ctx.beginPath();
-      ctx.arc(cp.x + shX, cp.y + shY, cp.r * (isFrenzy ? 1.24 : 1.02), 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
 
   // Pass 2: Subtle underside depth rim
   ctx.strokeStyle = colors.dorsalBottom;
-  ctx.lineWidth = bodyWidth * 1.03;
+  ctx.lineWidth = bodyWidth * 1.02;
   for (const chain of chains) {
-    traceSmoothChain(chain, 0, cell * 0.042);
+    traceSmoothChain(chain, 0, cell * 0.035);
     ctx.stroke();
-  }
-  if (curlPoints.length > 0) {
-    ctx.fillStyle = colors.dorsalBottom;
-    for (const cp of curlPoints) {
-      ctx.beginPath();
-      ctx.arc(cp.x, cp.y + cell * 0.042, cp.r * 1.02, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
 
-  // Pass 3: Main sleek continuous vector body
-  ctx.strokeStyle = colors.dorsalMid;
-  ctx.lineWidth = bodyWidth;
+  // Pass 3: Main sleek continuous body with smooth head-to-tail color gradient
   for (const chain of chains) {
+    if (chain.length >= 2) {
+      const pFirst = chain[0];
+      const pLast = chain[chain.length - 1];
+      if (Math.hypot(pLast.x - pFirst.x, pLast.y - pFirst.y) > 1) {
+        const grad = ctx.createLinearGradient(pFirst.x, pFirst.y, pLast.x, pLast.y);
+        grad.addColorStop(0, colors.snoutMid);
+        grad.addColorStop(1, colors.dorsalMid);
+        ctx.strokeStyle = grad;
+      } else {
+        ctx.strokeStyle = colors.dorsalMid;
+      }
+    } else {
+      ctx.strokeStyle = colors.dorsalMid;
+    }
+    ctx.lineWidth = bodyWidth;
     traceSmoothChain(chain, 0, 0);
     ctx.stroke();
-  }
-  if (curlPoints.length > 0) {
-    ctx.fillStyle = colors.dorsalMid;
-    for (const cp of curlPoints) {
-      ctx.beginPath();
-      ctx.arc(cp.x, cp.y, cp.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
 
   // Pass 4: Sleek top sheen (or Neon Spine) + Eat bulge pulses
@@ -1675,11 +1633,11 @@ export function drawCartoonSnake(
     ctx.restore();
   } else if (custom.pattern === 'SOLID_GLOSS') {
     ctx.save();
-    ctx.globalAlpha = isGhost ? 0.16 : 0.28;
+    ctx.globalAlpha = isGhost ? 0.14 : 0.22;
     ctx.strokeStyle = colors.dorsalTop;
-    ctx.lineWidth = cell * 0.22;
+    ctx.lineWidth = cell * 0.2;
     for (const chain of chains) {
-      traceSmoothChain(chain, -cell * 0.04, -cell * 0.11);
+      traceSmoothChain(chain, -cell * 0.02, -cell * 0.11);
       ctx.stroke();
     }
     ctx.restore();
@@ -1866,45 +1824,19 @@ function drawCartoonHead(
   colors: SnakeThemeColors,
   shadowColor: string,
   alive: boolean,
-  animTick: number,
+  _animTick: number,
   custom: SnakeCustomization
 ) {
-  const r = cell * 0.48;
+  const r = cell * 0.45;
 
   ctx.save();
   ctx.translate(hx, hy);
   ctx.rotate(angle);
 
-  // Sleek red forked tongue extending cleanly out of the front snout
-  if (alive) {
-    const cycle = animTick % 84;
-    const ext =
-      cycle < 34
-        ? Math.sin((cycle / 34) * Math.PI) * (r * 1.15)
-        : r * 0.22;
-    if (ext > r * 0.14) {
-      const startX = r * 0.88;
-      const tipX = startX + ext;
-      const notchX = tipX - r * 0.2;
-      const baseHalf = Math.max(1.2, cell * 0.042);
-      const tipHalf = Math.max(2.1, cell * 0.088);
-
-      ctx.fillStyle = '#DC2626';
-      ctx.beginPath();
-      ctx.moveTo(startX, -baseHalf);
-      ctx.lineTo(tipX, -tipHalf);
-      ctx.lineTo(notchX, 0);
-      ctx.lineTo(tipX, tipHalf);
-      ctx.lineTo(startX, baseHalf);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-
   // Soft head shadow
   ctx.fillStyle = shadowColor;
   ctx.beginPath();
-  ctx.ellipse(cell * 0.04, cell * 0.11, r * 1.12, r * 0.98, 0, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.18, cell * 0.1, r * 1.1, r * 0.96, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Optional Viper Horns behind head
@@ -1923,42 +1855,46 @@ function drawCartoonHead(
     }
   }
 
-  // Subtle underside shade on head
+  // Subtle underside shade on rounded snout/head
   ctx.fillStyle = colors.dorsalBottom;
   ctx.beginPath();
-  ctx.ellipse(r * 0.08, cell * 0.038, r * 1.06, r * 0.95, 0, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.18, cell * 0.035, r * 1.06, r * 0.94, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Clean rounded head capsule (Google Snake silhouette)
-  ctx.fillStyle = colors.dorsalMid;
+  // Cute rounded snout/head matching reference silhouette
+  ctx.fillStyle = colors.snoutMid;
   ctx.beginPath();
-  ctx.ellipse(r * 0.08, 0, r * 1.04, r * 0.92, 0, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.18, 0, r * 1.04, r * 0.91, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle snout top highlight
-  ctx.save();
-  ctx.globalAlpha = 0.24;
-  ctx.fillStyle = colors.dorsalTop;
+  // Light front lip/snout highlight crescent
+  ctx.fillStyle = colors.snoutLight;
   ctx.beginPath();
-  ctx.ellipse(r * 0.28, -r * 0.18, r * 0.48, r * 0.34, 0, 0, Math.PI * 2);
+  ctx.arc(r * 0.52, 0, r * 0.54, -Math.PI * 0.48, Math.PI * 0.48);
   ctx.fill();
-  ctx.restore();
 
-  // Two tiny dark nostril dots near snout tip
+  // Crisp subtle front mouth curve & vertical oval nostrils
+  ctx.strokeStyle = colors.dorsalBottom;
+  ctx.lineWidth = Math.max(1.1, cell * 0.036);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(r * 0.46, 0, r * 0.68, -0.58, 0.58);
+  ctx.stroke();
+
   ctx.fillStyle = colors.dorsalBottom;
   ctx.beginPath();
-  ctx.arc(r * 0.72, -r * 0.18, Math.max(1.2, cell * 0.038), 0, Math.PI * 2);
-  ctx.arc(r * 0.72, r * 0.18, Math.max(1.2, cell * 0.038), 0, Math.PI * 2);
+  ctx.ellipse(r * 0.72, -r * 0.24, Math.max(1.2, cell * 0.036), Math.max(1.8, cell * 0.058), 0, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.72, r * 0.24, Math.max(1.2, cell * 0.036), Math.max(1.8, cell * 0.058), 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Prominent bulging rounded eyes perched on the head
+  // Prominent bulging rounded eyes perched cleanly on top/bottom of head
   const eyePositions = [
-    { ex: -r * 0.02, ey: -r * 0.54 },
-    { ex: -r * 0.02, ey: r * 0.54 },
+    { ex: -r * 0.06, ey: -r * 0.64 },
+    { ex: -r * 0.06, ey: r * 0.64 },
   ];
   const eyeScale = custom.eyeStyle === 'CUTE' ? 1.08 : 1;
-  const socketR = r * 0.44 * eyeScale;
-  const scleraR = r * 0.32 * eyeScale;
+  const socketR = r * 0.48 * eyeScale;
+  const scleraR = r * 0.34 * eyeScale;
 
   const relLook = lookAngle - angle;
   const pupilShiftX = Math.cos(relLook) * (scleraR * 0.32);
@@ -1966,20 +1902,27 @@ function drawCartoonHead(
 
   if (custom.headStyle === 'MECHA_VISOR' && alive) {
     ctx.fillStyle = '#0F172A';
-    roundRectPath(ctx, -r * 0.22, -r * 0.76, r * 0.52, r * 1.52, r * 0.22);
+    roundRectPath(ctx, -r * 0.26, -r * 0.84, r * 0.5, r * 1.68, r * 0.22);
     ctx.fill();
     ctx.fillStyle = '#38BDF8';
-    roundRectPath(ctx, -r * 0.11, -r * 0.64, r * 0.3, r * 1.28, r * 0.14);
+    roundRectPath(ctx, -r * 0.15, -r * 0.72, r * 0.28, r * 1.44, r * 0.14);
     ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    ctx.fillRect(-r * 0.03, -r * 0.52, r * 0.08, r * 0.44);
+    ctx.fillRect(-r * 0.07, -r * 0.58, r * 0.08, r * 0.48);
   } else {
     for (const { ex, ey } of eyePositions) {
-      // Colored outer eye-dome socket protruding cleanly from head silhouette
-      ctx.fillStyle = colors.dorsalMid;
+      // Colored outer eye-dome socket
+      ctx.fillStyle = colors.snoutMid;
       ctx.beginPath();
       ctx.arc(ex, ey, socketR, 0, Math.PI * 2);
       ctx.fill();
+
+      // Subtle darker socket rim on inner/back curve
+      ctx.strokeStyle = colors.dorsalBottom;
+      ctx.lineWidth = Math.max(1.1, cell * 0.035);
+      ctx.beginPath();
+      ctx.arc(ex, ey, socketR * 0.94, Math.PI * 0.65, Math.PI * 1.35);
+      ctx.stroke();
 
       if (alive) {
         if (custom.eyeStyle === 'CYBER') {
@@ -2014,25 +1957,13 @@ function drawCartoonHead(
             ctx.fill();
           }
 
-          ctx.fillStyle = '#0B1324';
+          ctx.fillStyle = '#0F1C3F';
           ctx.beginPath();
           if (custom.eyeStyle === 'SLIT') {
             ctx.ellipse(ix, iy, scleraR * 0.24, scleraR * 0.62, 0, 0, Math.PI * 2);
           } else {
-            ctx.arc(ix, iy, scleraR * (custom.eyeStyle === 'CUTE' ? 0.52 : 0.38), 0, Math.PI * 2);
+            ctx.arc(ix, iy, scleraR * (custom.eyeStyle === 'CUTE' ? 0.54 : 0.38), 0, Math.PI * 2);
           }
-          ctx.fill();
-
-          // Tiny crisp light reflection
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(
-            ix - scleraR * 0.16,
-            iy - scleraR * 0.16,
-            Math.max(0.9, cell * 0.032),
-            0,
-            Math.PI * 2
-          );
           ctx.fill();
         }
       } else {
