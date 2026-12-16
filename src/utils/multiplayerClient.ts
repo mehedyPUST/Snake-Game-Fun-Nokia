@@ -4,8 +4,18 @@ import {
   NearbyRoomSummary,
   RoomConfig,
   RoomLobbyState,
+  SnakeCustomization,
   SnakeSkinId,
 } from '../types/game';
+
+export interface WorldTickEvents {
+  ate: boolean;
+  golden: boolean;
+  crashed: boolean;
+  powerUp?: boolean;
+  shieldSaved?: boolean;
+  warped?: boolean;
+}
 
 export type ServerMessage =
   | { type: 'welcome'; playerId: string }
@@ -15,7 +25,7 @@ export type ServerMessage =
       type: 'world:state';
       world: EngineWorld;
       remainingSeconds: number;
-      tickEvents: { ate: boolean; golden: boolean; crashed: boolean };
+      tickEvents: WorldTickEvents;
     }
   | { type: 'error'; message: string };
 
@@ -26,7 +36,7 @@ export interface MultiplayerCallbacks {
   onWorldState?: (
     world: EngineWorld,
     remainingSeconds: number,
-    tickEvents: { ate: boolean; golden: boolean; crashed: boolean }
+    tickEvents: WorldTickEvents
   ) => void;
   onError?: (message: string) => void;
   onConnectionChange?: (connected: boolean) => void;
@@ -330,6 +340,7 @@ class MultiplayerClient {
   public createRoom(params: {
     name: string;
     skin: SnakeSkinId;
+    customization?: SnakeCustomization;
     bluetoothLabel?: string;
     config: RoomConfig;
   }) {
@@ -340,6 +351,7 @@ class MultiplayerClient {
     code: string;
     name: string;
     skin: SnakeSkinId;
+    customization?: SnakeCustomization;
     bluetoothLabel?: string;
   }) {
     return this.send({ type: 'join_room', ...params });
@@ -352,6 +364,7 @@ class MultiplayerClient {
   public updateProfile(params: {
     name: string;
     skin: SnakeSkinId;
+    customization?: SnakeCustomization;
     bluetoothLabel?: string;
   }) {
     this.send({ type: 'update_profile', ...params }).catch(() => {});

@@ -21,6 +21,7 @@ import type {
   RoomConfig,
   RoomLobbyState,
   RoomParticipant,
+  SnakeCustomization,
   SnakeSkinId,
 } from './src/types/game.ts';
 
@@ -132,7 +133,7 @@ function broadcastRoomState(room: RoomInstance) {
 
 function serializeWorldForClient(
   world: EngineWorld,
-  includeObstacles: boolean
+  includeStatic: boolean
 ): EngineWorld {
   return {
     cols: world.cols,
@@ -144,9 +145,11 @@ function serializeWorldForClient(
       inputQueue: [],
     })),
     foods: world.foods,
-    obstacles: includeObstacles ? world.obstacles : [],
+    obstacles: includeStatic ? world.obstacles : [],
+    portals: includeStatic ? world.portals : [],
     particles: [],
     popups: [],
+    screenShake: 0,
     roundOutcome: world.roundOutcome,
   };
 }
@@ -223,6 +226,8 @@ function scheduleServerTick(room: RoomInstance) {
       theme: 'NOKIA_CLASSIC',
       megaSize: room.config.arenaSize,
       megaDuration: room.config.durationSec,
+      powerUpsEnabled: room.config.powerUpsEnabled ?? true,
+      p2Skin: 'AZURE',
     };
 
     const events = stepWorld(world, megaSettings);
@@ -233,6 +238,7 @@ function scheduleServerTick(room: RoomInstance) {
 
     const ate = events.ateAppleBy.length > 0;
     const golden = events.ateGoldenBy.length > 0;
+    const powerUp = events.powerUpPickedBy.length > 0;
 
     if (events.roundEnded || room.remainingSeconds <= 0) {
       const endReason =
@@ -250,7 +256,14 @@ function scheduleServerTick(room: RoomInstance) {
           type: 'world:state',
           world: compactWorld,
           remainingSeconds: room.remainingSeconds,
-          tickEvents: { ate, golden, crashed: events.crashed },
+          tickEvents: {
+            ate,
+            golden,
+            crashed: events.crashed,
+            powerUp,
+            shieldSaved: events.shieldSaved,
+            warped: events.warped,
+          },
         });
       }
     }
@@ -348,6 +361,7 @@ function handleClientMessage(
     const code = generateRoomCode();
     const name = String(msg.name || 'Host').trim().slice(0, 14) || 'Host';
     const skin = (msg.skin as SnakeSkinId) || 'LIME';
+    const customization = msg.customization as SnakeCustomization | undefined;
     const bluetoothLabel = msg.bluetoothLabel
       ? String(msg.bluetoothLabel).slice(0, 28)
       : undefined;
@@ -363,6 +377,8 @@ function handleClientMessage(
         typeof incomingCfg.botCount === 'number'
           ? Math.max(0, Math.min(6, incomingCfg.botCount))
           : 3,
+      powerUpsEnabled:
+        typeof incomingCfg.powerUpsEnabled === 'boolean' ? incomingCfg.powerUpsEnabled : true,
     };
 
     const room: RoomInstance = {
@@ -378,6 +394,7 @@ function handleClientMessage(
           playerId,
           name,
           skin,
+          customization,
           ready: true,
           isHost: true,
           bluetoothLabel,
@@ -420,6 +437,7 @@ function handleClientMessage(
       .trim()
       .slice(0, 14);
     const skin = (msg.skin as SnakeSkinId) || 'AZURE';
+    const customization = msg.customization as SnakeCustomization | undefined;
     const bluetoothLabel = msg.bluetoothLabel
       ? String(msg.bluetoothLabel).slice(0, 28)
       : undefined;
@@ -428,6 +446,7 @@ function handleClientMessage(
       playerId,
       name,
       skin,
+      customization,
       ready: true,
       isHost: false,
       bluetoothLabel,
@@ -456,6 +475,9 @@ function handleClientMessage(
     }
     if (typeof msg.skin === 'string') {
       participant.skin = msg.skin as SnakeSkinId;
+    }
+    if (msg.customization && typeof msg.customization === 'object') {
+      participant.customization = msg.customization as SnakeCustomization;
     }
     participant.bluetoothLabel = msg.bluetoothLabel
       ? String(msg.bluetoothLabel).slice(0, 28)

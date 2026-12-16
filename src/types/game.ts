@@ -13,11 +13,12 @@ export type GameState =
 
 export type SpeedPreset = 'CHILL' | 'ARCADE' | 'TURBO';
 export type WallMode = 'SOLID' | 'WRAP';
-export type ArenaMap = 'OPEN' | 'PILLARS';
+export type ArenaMap = 'OPEN' | 'PILLARS' | 'PORTALS';
 export type MatchTarget = 1 | 3 | 5;
-export type DisplayTheme = 'NOKIA_CLASSIC' | 'NOKIA_SAPPHIRE' | 'OBSIDIAN';
+export type DisplayTheme = 'NOKIA_CLASSIC' | 'NOKIA_SAPPHIRE' | 'OBSIDIAN' | 'CYBER_GRID';
 export type MegaArenaSize = 'LARGE' | 'MASSIVE' | 'COLOSSAL';
 export type MegaDuration = 90 | 120 | 180;
+export type ControlScheme = 'SWIPE' | 'DPAD';
 
 export type SnakeSkinId =
   | 'LIME'
@@ -27,11 +28,51 @@ export type SnakeSkinId =
   | 'VIOLET'
   | 'CORAL'
   | 'TEAL'
-  | 'BRONZE';
+  | 'BRONZE'
+  | 'OBSIDIAN_FLAME'
+  | 'FROST_PEARL';
+
+export type SnakePatternId =
+  | 'SPOTTED'
+  | 'STRIPED'
+  | 'DIAMOND'
+  | 'NEON_SPINE'
+  | 'CAMO'
+  | 'SOLID_GLOSS';
+
+export type SnakeHeadStyle = 'CLASSIC' | 'VIPER_HORNS' | 'CROWNED' | 'MECHA_VISOR';
+
+export type SnakeEyeStyle = 'FIERCE' | 'CUTE' | 'CYBER' | 'SLIT';
+
+export type SnakeTrailId = 'NONE' | 'SPARKLE' | 'EMBER' | 'FROST' | 'PLASMA';
+
+export interface SnakeCustomization {
+  skin: SnakeSkinId;
+  pattern: SnakePatternId;
+  headStyle: SnakeHeadStyle;
+  eyeStyle: SnakeEyeStyle;
+  trail: SnakeTrailId;
+}
+
+export type PowerUpKind = 'SHIELD' | 'MAGNET' | 'FRENZY' | 'GHOST';
+
+export interface ActivePowerUps {
+  shield: boolean;
+  magnetTicks: number;
+  frenzyTicks: number;
+  ghostTicks: number;
+}
 
 export interface Point {
   x: number;
   y: number;
+}
+
+export interface PortalPair {
+  id: string;
+  a: Point;
+  b: Point;
+  color: string;
 }
 
 export interface GridSize {
@@ -48,6 +89,8 @@ export interface GameSettings {
   theme: DisplayTheme;
   megaSize: MegaArenaSize;
   megaDuration: MegaDuration;
+  powerUpsEnabled: boolean;
+  p2Skin: SnakeSkinId;
 }
 
 export interface SnakeEntity {
@@ -55,6 +98,7 @@ export interface SnakeEntity {
   playerId?: string;
   name: string;
   skin?: SnakeSkinId;
+  customization?: SnakeCustomization;
   isBot?: boolean;
   body: Point[];
   prevBody: Point[];
@@ -63,6 +107,9 @@ export interface SnakeEntity {
   growPending: number;
   score: number;
   applesEaten: number;
+  comboCount: number;
+  comboTimerTicks: number;
+  powerUps: ActivePowerUps;
   alive: boolean;
   deathReason?: string;
   eliminatedAtTick?: number;
@@ -72,7 +119,7 @@ export interface SnakeEntity {
 export interface FoodItem {
   id: string;
   position: Point;
-  kind: 'APPLE' | 'GOLDEN' | 'LOOT';
+  kind: 'APPLE' | 'GOLDEN' | 'LOOT' | PowerUpKind;
   expiresAtTick?: number;
   spawnTick: number;
 }
@@ -146,8 +193,10 @@ export interface EngineWorld {
   snakes: SnakeEntity[];
   foods: FoodItem[];
   obstacles: Point[];
+  portals: PortalPair[];
   particles: Particle[];
   popups: ScorePopup[];
+  screenShake: number;
   roundOutcome: RoundOutcome;
 }
 
@@ -163,6 +212,7 @@ export interface RoomParticipant {
   playerId: string;
   name: string;
   skin: SnakeSkinId;
+  customization?: SnakeCustomization;
   ready: boolean;
   isHost: boolean;
   bluetoothLabel?: string;
@@ -175,6 +225,7 @@ export interface RoomConfig {
   map: ArenaMap;
   durationSec: MegaDuration;
   botCount: number;
+  powerUpsEnabled?: boolean;
 }
 
 export interface RoomLobbyState {

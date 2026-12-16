@@ -1,23 +1,38 @@
 import React from 'react';
 import {
   Bluetooth,
+  Flame,
+  Gamepad2,
+  Ghost,
+  Magnet,
   Maximize,
   Minimize,
   Pause,
   Play,
   RotateCcw,
+  Shield,
   Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { BluetoothDeviceInfo, GameSettings, GameState } from '../types/game';
+import {
+  ActivePowerUps,
+  BluetoothDeviceInfo,
+  ControlScheme,
+  GameSettings,
+  GameState,
+  SnakeSkinId,
+} from '../types/game';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopHudBarProps {
   gameState: GameState;
   settings: GameSettings;
+  p1Skin: SnakeSkinId;
   p1Score: number;
   p1Length: number;
+  p1Combo: number;
+  p1PowerUps: ActivePowerUps;
   p2Score: number;
   p2Length: number;
   p1RoundWins: number;
@@ -27,6 +42,7 @@ interface TopHudBarProps {
   bestScore: number;
   muted: boolean;
   isFullscreen: boolean;
+  controlScheme: ControlScheme;
   bluetoothDevice: BluetoothDeviceInfo | null;
   megaRank: number;
   megaTotal: number;
@@ -35,10 +51,24 @@ interface TopHudBarProps {
   megaRoomCode: string | null;
   onToggleMute: () => void;
   onToggleFullscreen: () => void;
+  onToggleControlScheme: () => void;
   onTogglePause: () => void;
   onOpenMenu: () => void;
   onOpenLeaderboard: () => void;
 }
+
+const SKIN_DOT_CLASS: Record<SnakeSkinId, string> = {
+  LIME: 'bg-[#7CD113]',
+  AZURE: 'bg-[#0EA5E9]',
+  CRIMSON: 'bg-[#F43F5E]',
+  GOLD: 'bg-[#EAB308]',
+  VIOLET: 'bg-[#A855F7]',
+  CORAL: 'bg-[#F97316]',
+  TEAL: 'bg-[#14B8A6]',
+  BRONZE: 'bg-[#A8A29E]',
+  OBSIDIAN_FLAME: 'bg-orange-500',
+  FROST_PEARL: 'bg-sky-200',
+};
 
 function formatClock(totalSec: number): string {
   const s = Math.max(0, Math.floor(totalSec));
@@ -50,8 +80,11 @@ function formatClock(totalSec: number): string {
 export const TopHudBar: React.FC<TopHudBarProps> = ({
   gameState,
   settings,
+  p1Skin,
   p1Score,
   p1Length,
+  p1Combo,
+  p1PowerUps,
   p2Score,
   p1RoundWins,
   p2RoundWins,
@@ -60,6 +93,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
   bestScore,
   muted,
   isFullscreen,
+  controlScheme,
   bluetoothDevice,
   megaRank,
   megaTotal,
@@ -68,6 +102,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
   megaRoomCode,
   onToggleMute,
   onToggleFullscreen,
+  onToggleControlScheme,
   onTogglePause,
   onOpenMenu,
   onOpenLeaderboard,
@@ -93,6 +128,43 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
       : settings.megaSize === 'MASSIVE'
       ? '104×72 Arena'
       : '132×90 Arena';
+
+  const p2ResolvedSkin =
+    settings.p2Skin && settings.p2Skin !== p1Skin
+      ? settings.p2Skin
+      : p1Skin === 'AZURE'
+      ? 'CRIMSON'
+      : 'AZURE';
+
+  const activePowerItems: { label: string; color: string; icon: React.ReactNode }[] = [];
+  if (p1PowerUps.shield) {
+    activePowerItems.push({
+      label: 'Shield',
+      color: 'text-sky-300',
+      icon: <Shield className="w-3 h-3 shrink-0" />,
+    });
+  }
+  if (p1PowerUps.frenzyTicks > 0) {
+    activePowerItems.push({
+      label: `2× ${Math.ceil(p1PowerUps.frenzyTicks / 10)}s`,
+      color: 'text-amber-300',
+      icon: <Flame className="w-3 h-3 shrink-0" />,
+    });
+  }
+  if (p1PowerUps.magnetTicks > 0) {
+    activePowerItems.push({
+      label: `Magnet ${Math.ceil(p1PowerUps.magnetTicks / 10)}s`,
+      color: 'text-purple-300',
+      icon: <Magnet className="w-3 h-3 shrink-0" />,
+    });
+  }
+  if (p1PowerUps.ghostTicks > 0) {
+    activePowerItems.push({
+      label: `Ghost ${Math.ceil(p1PowerUps.ghostTicks / 10)}s`,
+      color: 'text-slate-200',
+      icon: <Ghost className="w-3 h-3 shrink-0" />,
+    });
+  }
 
   return (
     <header
@@ -143,13 +215,21 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             )}
           </div>
         ) : settings.mode === '1P' ? (
-          <div className="flex items-center gap-2 sm:gap-4 text-xs sm:text-sm min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3.5 text-xs sm:text-sm min-w-0">
             <div className="flex items-baseline gap-1.5">
               <span className="opacity-70 text-xs hidden sm:inline">Score</span>
               <span className="font-display font-bold text-sm sm:text-base tabular-nums">
                 {p1Score}
               </span>
             </div>
+            {p1Combo > 1 && (
+              <>
+                <span className="opacity-30" aria-hidden="true">·</span>
+                <span className="font-mono text-xs font-bold text-amber-300 tabular-nums whitespace-nowrap">
+                  ×{p1Combo} Combo
+                </span>
+              </>
+            )}
             <span className="opacity-30 hidden sm:inline" aria-hidden="true">·</span>
             <span className="font-mono text-xs opacity-80 tabular-nums hidden sm:inline">
               Len {p1Length}
@@ -162,14 +242,25 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             <span className="font-mono text-xs font-semibold tabular-nums text-amber-300 whitespace-nowrap">
               Best {bestScore}
             </span>
+            {activePowerItems.length > 0 && (
+              <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-white/15">
+                {activePowerItems.map((item) => (
+                  <span
+                    key={item.label}
+                    className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold whitespace-nowrap ${item.color}`}
+                  >
+                    {item.icon}
+                    {item.label}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         ) : settings.mode === '2P' ? (
           <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <div className="flex items-center gap-1.5 sm:gap-2">
               <span
-                className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0 ${
-                  isNokiaClassic ? 'bg-blue-500' : 'bg-amber-400'
-                }`}
+                className={`w-2.5 h-2.5 rounded-xs shrink-0 ${SKIN_DOT_CLASS[p1Skin]}`}
                 aria-hidden="true"
               />
               <span className="text-xs font-semibold hidden sm:inline">P1</span>
@@ -181,11 +272,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
                   <span
                     key={idx}
                     className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-[1px] ${
-                      idx < p1RoundWins
-                        ? isNokiaClassic
-                          ? 'bg-blue-400'
-                          : 'bg-amber-400'
-                        : 'bg-white/15'
+                      idx < p1RoundWins ? 'bg-amber-400' : 'bg-white/15'
                     }`}
                   />
                 ))}
@@ -202,11 +289,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
                   <span
                     key={idx}
                     className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-[1px] ${
-                      idx < p2RoundWins
-                        ? isNokiaClassic
-                          ? 'bg-red-400'
-                          : 'bg-emerald-400'
-                        : 'bg-white/15'
+                      idx < p2RoundWins ? 'bg-sky-400' : 'bg-white/15'
                     }`}
                   />
                 ))}
@@ -216,9 +299,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
               </span>
               <span className="text-xs font-semibold hidden sm:inline">P2</span>
               <span
-                className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-xs shrink-0 ${
-                  isNokiaClassic ? 'bg-red-500' : 'bg-emerald-400'
-                }`}
+                className={`w-2.5 h-2.5 rounded-xs shrink-0 ${SKIN_DOT_CLASS[p2ResolvedSkin]}`}
                 aria-hidden="true"
               />
             </div>
@@ -248,6 +329,19 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             <span className="font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
               {formatClock(megaTimeLeft)}
             </span>
+            {activePowerItems.length > 0 && (
+              <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-white/15">
+                {activePowerItems.map((item) => (
+                  <span
+                    key={item.label}
+                    className={`inline-flex items-center gap-1 text-[11px] font-mono font-semibold whitespace-nowrap ${item.color}`}
+                  >
+                    {item.icon}
+                    {item.label}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -278,6 +372,19 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           >
             <Trophy className="w-3.5 h-3.5 text-amber-400" />
             <span className="hidden md:inline">Scores</span>
+          </button>
+        )}
+
+        {inActiveMatch && (
+          <button
+            type="button"
+            onClick={onToggleControlScheme}
+            className={`inline-flex items-center justify-center gap-1 min-h-[34px] px-2 sm:px-2.5 py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase} ${focusRing}`}
+            title={controlScheme === 'DPAD' ? 'Switch to Swipe Controls' : 'Show On-Screen D-Pad'}
+            aria-label="Toggle On-Screen D-Pad"
+          >
+            <Gamepad2 className={`w-3.5 h-3.5 ${controlScheme === 'DPAD' ? 'text-amber-400' : ''}`} />
+            <span className="hidden lg:inline">{controlScheme === 'DPAD' ? 'D-Pad' : 'Swipe'}</span>
           </button>
         )}
 

@@ -10,6 +10,7 @@ import {
   createInitialWorld,
   createMegaWorld,
   DEFAULT_GRID,
+  emptyPowerUps,
   getLevelNumber,
   getTickIntervalMs,
   pickBotDirection,
@@ -18,7 +19,9 @@ import {
   stepWorld,
 } from './engine/snakeEngine';
 import {
+  ActivePowerUps,
   BluetoothDeviceInfo,
+  ControlScheme,
   Direction,
   DuelStats,
   EngineWorld,
@@ -31,7 +34,7 @@ import {
   NearbyRoomSummary,
   RoomConfig,
   RoomLobbyState,
-  SnakeSkinId,
+  SnakeCustomization,
 } from './types/game';
 import {
   disconnectBluetoothDevice,
@@ -62,6 +65,9 @@ export default function App() {
 
   const [settings, setSettings] = useState<GameSettings>(initialPrefs.current.settings);
   const [muted, setMuted] = useState<boolean>(initialPrefs.current.muted);
+  const [controlScheme, setControlScheme] = useState<ControlScheme>(
+    initialPrefs.current.controlScheme
+  );
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [countdownValue, setCountdownValue] = useState<number>(3);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -72,9 +78,11 @@ export default function App() {
   const [showLeaderboard, setShowLeaderboard] = useState<boolean>(false);
   const [scoreSaved, setScoreSaved] = useState<boolean>(false);
 
-  // Mega Royale & Bluetooth state
+  // Mega Royale, Customization & Bluetooth state
   const [playerName, setPlayerName] = useState<string>(initialProfile.current.name);
-  const [playerSkin, setPlayerSkin] = useState<SnakeSkinId>(initialProfile.current.skin);
+  const [playerCustomization, setPlayerCustomization] = useState<SnakeCustomization>(
+    initialProfile.current.customization
+  );
   const [localPlayerId, setLocalPlayerId] = useState<string>('');
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [roomState, setRoomState] = useState<RoomLobbyState | null>(null);
@@ -89,6 +97,8 @@ export default function App() {
   const [p1Score, setP1Score] = useState<number>(0);
   const [p1Length, setP1Length] = useState<number>(4);
   const [p1Apples, setP1Apples] = useState<number>(0);
+  const [p1Combo, setP1Combo] = useState<number>(0);
+  const [p1PowerUps, setP1PowerUps] = useState<ActivePowerUps>(() => emptyPowerUps());
   const [p2Score, setP2Score] = useState<number>(0);
   const [p2Length, setP2Length] = useState<number>(4);
   const [p1RoundWins, setP1RoundWins] = useState<number>(0);
@@ -108,7 +118,12 @@ export default function App() {
 
   const gridSizeRef = useRef<GridSize>(DEFAULT_GRID);
   const worldRef = useRef<EngineWorld>(
-    createInitialWorld(initialPrefs.current.settings, DEFAULT_GRID)
+    createInitialWorld(
+      initialPrefs.current.settings,
+      DEFAULT_GRID,
+      initialProfile.current.customization,
+      initialProfile.current.name
+    )
   );
   const tickProgressRef = useRef<number>(1);
   const lastServerTickAtRef = useRef<number>(performance.now());
@@ -116,6 +131,8 @@ export default function App() {
   const gameStateRef = useRef<GameState>(gameState);
   const localPlayerIdRef = useRef<string>(localPlayerId);
   const roomStateRef = useRef<RoomLobbyState | null>(roomState);
+  const playerCustomizationRef = useRef<SnakeCustomization>(playerCustomization);
+  const playerNameRef = useRef<string>(playerName);
   const localMegaEndAtRef = useRef<number>(0);
   const p1WinsRef = useRef<number>(0);
   const p2WinsRef = useRef<number>(0);
@@ -126,12 +143,18 @@ export default function App() {
 
   useEffect(() => {
     settingsRef.current = settings;
-    savePrefs({ muted, crtEnabled: false, settings });
-  }, [settings, muted]);
+    savePrefs({ muted, crtEnabled: false, controlScheme, settings });
+  }, [settings, muted, controlScheme]);
 
   useEffect(() => {
-    savePlayerProfile({ name: playerName, skin: playerSkin });
-  }, [playerName, playerSkin]);
+    playerCustomizationRef.current = playerCustomization;
+    playerNameRef.current = playerName;
+    savePlayerProfile({
+      name: playerName,
+      skin: playerCustomization.skin,
+      customization: playerCustomization,
+    });
+  }, [playerName, playerCustomization]);
 
   useEffect(() => {
     soundFX.setMuted(muted);
@@ -191,14 +214,19 @@ export default function App() {
   const syncHudFromWorld = useCallback(() => {
     const w = worldRef.current;
     if (settingsRef.current.mode === 'MEGA') {
-      const pid = localPlayerIdRef.current || 'local-player';
+      const pid = roomStateRef.current
+        ? localPlayerIdRef.current || 'local-player'
+        : 'local-player';
       const standings = computeMegaStandings(w);
       const localStanding = standings.find((s) => s.playerId === pid) ?? standings[0];
+      const localSnake = w.snakes.find((s) => s.playerId === pid) ?? w.snakes[0];
       const aliveCount = w.snakes.filter((s) => s.alive).length;
 
       setP1Score(localStanding?.score ?? 0);
       setP1Length(localStanding?.length ?? 0);
       setP1Apples(localStanding?.applesEaten ?? 0);
+      setP1Combo(localSnake?.comboCount ?? 0);
+      setP1PowerUps(localSnake?.powerUps ?? emptyPowerUps());
       setMegaRank(localStanding?.rank ?? 1);
       setMegaTotal(w.snakes.length);
       setMegaAliveCount(aliveCount);
@@ -225,6 +253,8 @@ export default function App() {
     setP1Score(s1 ? s1.score : 0);
     setP1Length(s1 ? s1.body.length : 0);
     setP1Apples(s1 ? s1.applesEaten : 0);
+    setP1Combo(s1 ? s1.comboCount : 0);
+    setP1PowerUps(s1 ? s1.powerUps : emptyPowerUps());
     setP2Score(s2 ? s2.score : 0);
     setP2Length(s2 ? s2.body.length : 0);
     setLevel(getLevelNumber(totalApples));
@@ -232,6 +262,20 @@ export default function App() {
       setFrameTrigger((n) => n + 1);
     }
   }, []);
+
+  // Keep title screen preview synced with live snake customization changes
+  useEffect(() => {
+    if (gameStateRef.current === 'TITLE_MENU') {
+      worldRef.current = createInitialWorld(
+        settingsRef.current,
+        gridSizeRef.current,
+        playerCustomization,
+        playerName
+      );
+      tickProgressRef.current = 1;
+      syncHudFromWorld();
+    }
+  }, [playerCustomization, playerName, syncHudFromWorld]);
 
   // Wire WebSocket Multiplayer Client
   useEffect(() => {
@@ -262,6 +306,7 @@ export default function App() {
           map: room.config.map,
           megaSize: room.config.arenaSize,
           megaDuration: room.config.durationSec,
+          powerUpsEnabled: room.config.powerUpsEnabled ?? true,
         }));
 
         if (room.status === 'LOBBY') {
@@ -354,11 +399,15 @@ export default function App() {
 
         world.particles = nextParticles;
         world.popups = nextPopups;
+        world.screenShake = Math.max(prevWorld.screenShake || 0, world.screenShake || 0);
         worldRef.current = world;
         lastServerTickAtRef.current = performance.now();
         tickProgressRef.current = 0;
         setMegaTimeLeft(remainingSeconds);
 
+        if (tickEvents.powerUp) soundFX.playPowerUp();
+        if (tickEvents.shieldSaved) soundFX.playShieldBreak();
+        if (tickEvents.warped) soundFX.playPortalWarp();
         if (tickEvents.golden) soundFX.playGoldenEat();
         else if (tickEvents.ate) soundFX.playEat(false);
         if (tickEvents.crashed) soundFX.playCrash();
@@ -377,7 +426,8 @@ export default function App() {
           multiplayerClient.joinRoom({
             code: cleanCode,
             name: initialProfile.current.name,
-            skin: initialProfile.current.skin,
+            skin: initialProfile.current.customization.skin,
+            customization: initialProfile.current.customization,
           });
         }
       }).catch(() => {});
@@ -397,7 +447,12 @@ export default function App() {
       gridSizeRef.current = nextGrid;
 
       if (changed && gameStateRef.current === 'TITLE_MENU') {
-        worldRef.current = createInitialWorld(settingsRef.current, nextGrid);
+        worldRef.current = createInitialWorld(
+          settingsRef.current,
+          nextGrid,
+          playerCustomizationRef.current,
+          playerNameRef.current
+        );
         tickProgressRef.current = 1;
         syncHudFromWorld();
       } else {
@@ -421,7 +476,12 @@ export default function App() {
       setScoreSaved(false);
       setShowLeaderboard(false);
 
-      worldRef.current = createInitialWorld(activeSettings, gridSizeRef.current);
+      worldRef.current = createInitialWorld(
+        activeSettings,
+        gridSizeRef.current,
+        playerCustomizationRef.current,
+        playerNameRef.current
+      );
       tickProgressRef.current = 1;
       syncHudFromWorld();
       setCountdownValue(3);
@@ -459,7 +519,9 @@ export default function App() {
     if (gameStateRef.current !== 'PLAYING') return;
 
     if (settingsRef.current.mode === 'MEGA') {
-      const pid = localPlayerIdRef.current || 'local-player';
+      const pid = roomStateRef.current
+        ? localPlayerIdRef.current || 'local-player'
+        : 'local-player';
       const localSnake = worldRef.current.snakes.find((s) => s.playerId === pid);
       if (localSnake && queueSnakeTurn(localSnake, dir)) {
         soundFX.playTurn();
@@ -533,9 +595,18 @@ export default function App() {
           if (events.ateGoldenBy.length > 0) {
             soundFX.playGoldenEat();
           } else if (events.ateAppleBy.length > 0) {
-            soundFX.playEat(events.ateAppleBy.includes(2));
+            soundFX.playEat(events.ateAppleBy.includes(2), events.highestCombo);
           }
 
+          if (events.powerUpPickedBy.length > 0) {
+            soundFX.playPowerUp();
+          }
+          if (events.shieldSaved) {
+            soundFX.playShieldBreak();
+          }
+          if (events.warped) {
+            soundFX.playPortalWarp();
+          }
           if (events.crashed) {
             soundFX.playCrash();
           }
@@ -562,9 +633,10 @@ export default function App() {
               const standings = computeMegaStandings(world);
               setMegaStandings(standings);
               setLocalEliminatedInMega(null);
-              const myRow = standings.find(
-                (s) => s.playerId === (localPlayerIdRef.current || 'local-player')
-              );
+              const myPid = roomStateRef.current
+                ? localPlayerIdRef.current || 'local-player'
+                : 'local-player';
+              const myRow = standings.find((s) => s.playerId === myPid);
               if (myRow) {
                 const cur = megaStatsRef.current;
                 const nextStats: MegaStats = {
@@ -621,12 +693,12 @@ export default function App() {
         }
 
         stepVisualEffects(world);
-        if (stepped || world.particles.length > 0 || world.popups.length > 0) {
+        if (stepped || world.particles.length > 0 || world.popups.length > 0 || world.screenShake > 0.05) {
           syncHudFromWorld();
         }
       } else if (
         (state === 'ROUND_OVER' || state === 'GAME_OVER') &&
-        (world.particles.length > 0 || world.popups.length > 0)
+        (world.particles.length > 0 || world.popups.length > 0 || world.screenShake > 0.05)
       ) {
         stepVisualEffects(world);
         setFrameTrigger((n) => n + 1);
@@ -648,7 +720,12 @@ export default function App() {
       setSettings((prev) => {
         const next = { ...prev, ...patch };
         if (gameStateRef.current === 'TITLE_MENU') {
-          worldRef.current = createInitialWorld(next, gridSizeRef.current);
+          worldRef.current = createInitialWorld(
+            next,
+            gridSizeRef.current,
+            playerCustomizationRef.current,
+            playerNameRef.current
+          );
           tickProgressRef.current = 1;
           syncHudFromWorld();
         }
@@ -691,7 +768,12 @@ export default function App() {
       setRoomState(null);
     }
     setLocalEliminatedInMega(null);
-    worldRef.current = createInitialWorld(settingsRef.current, gridSizeRef.current);
+    worldRef.current = createInitialWorld(
+      settingsRef.current,
+      gridSizeRef.current,
+      playerCustomizationRef.current,
+      playerNameRef.current
+    );
     tickProgressRef.current = 1;
     p1WinsRef.current = 0;
     p2WinsRef.current = 0;
@@ -714,7 +796,8 @@ export default function App() {
         if (roomState) {
           multiplayerClient.updateProfile({
             name: playerName,
-            skin: playerSkin,
+            skin: playerCustomization.skin,
+            customization: playerCustomization,
             bluetoothLabel: undefined,
           });
         }
@@ -724,7 +807,8 @@ export default function App() {
       if (roomState) {
         multiplayerClient.updateProfile({
           name: playerName,
-          skin: playerSkin,
+          skin: playerCustomization.skin,
+          customization: playerCustomization,
           bluetoothLabel: dev.name,
         });
       }
@@ -734,7 +818,7 @@ export default function App() {
     } finally {
       setBluetoothScanning(false);
     }
-  }, [playerName, playerSkin, roomState]);
+  }, [playerName, playerCustomization, roomState]);
 
   const handleDisconnectBluetooth = useCallback(() => {
     soundFX.playMenuClick();
@@ -744,11 +828,12 @@ export default function App() {
     if (roomState) {
       multiplayerClient.updateProfile({
         name: playerName,
-        skin: playerSkin,
+        skin: playerCustomization.skin,
+        customization: playerCustomization,
         bluetoothLabel: undefined,
       });
     }
-  }, [playerName, playerSkin, roomState]);
+  }, [playerName, playerCustomization, roomState]);
 
   const handleStartInstantMega = useCallback(() => {
     soundFX.playMenuClick();
@@ -756,11 +841,7 @@ export default function App() {
     setShowLeaderboard(false);
     setLocalEliminatedInMega(null);
     setMegaStandings([]);
-    const pid = localPlayerIdRef.current || 'local-player';
-    if (!localPlayerIdRef.current) {
-      setLocalPlayerId(pid);
-      localPlayerIdRef.current = pid;
-    }
+    const pid = 'local-player';
 
     const active = settingsRef.current;
     worldRef.current = createMegaWorld(
@@ -768,7 +849,8 @@ export default function App() {
         {
           playerId: pid,
           name: playerName.trim() || 'You',
-          skin: playerSkin,
+          skin: playerCustomization.skin,
+          customization: playerCustomization,
           ready: true,
           isHost: true,
           bluetoothLabel: bluetoothDevice?.name,
@@ -781,6 +863,7 @@ export default function App() {
         map: active.map,
         durationSec: active.megaDuration,
         botCount: 5,
+        powerUpsEnabled: active.powerUpsEnabled,
       }
     );
     tickProgressRef.current = 1;
@@ -789,7 +872,7 @@ export default function App() {
     setCountdownValue(3);
     setGameState('COUNTDOWN');
     soundFX.playCountdownTick(false);
-  }, [playerName, playerSkin, bluetoothDevice, syncHudFromWorld]);
+  }, [playerName, playerCustomization, bluetoothDevice, syncHudFromWorld]);
 
   const handleCreateMegaRoom = useCallback(async () => {
     soundFX.playMenuClick();
@@ -797,7 +880,8 @@ export default function App() {
     try {
       await multiplayerClient.createRoom({
         name: playerName.trim() || 'Host',
-        skin: playerSkin,
+        skin: playerCustomization.skin,
+        customization: playerCustomization,
         bluetoothLabel: bluetoothDevice?.name,
         config: {
           arenaSize: settings.megaSize,
@@ -806,12 +890,13 @@ export default function App() {
           map: settings.map,
           durationSec: settings.megaDuration,
           botCount: 3,
+          powerUpsEnabled: settings.powerUpsEnabled,
         },
       });
     } catch {
       setRoomError('Unable to reach multiplayer arena server. Try Quick Mega (Bots)!');
     }
-  }, [playerName, playerSkin, bluetoothDevice, settings]);
+  }, [playerName, playerCustomization, bluetoothDevice, settings]);
 
   const handleJoinMegaRoom = useCallback(
     async (code: string) => {
@@ -821,14 +906,15 @@ export default function App() {
         await multiplayerClient.joinRoom({
           code,
           name: playerName.trim() || 'Viper',
-          skin: playerSkin,
+          skin: playerCustomization.skin,
+          customization: playerCustomization,
           bluetoothLabel: bluetoothDevice?.name,
         });
       } catch {
         setRoomError('Unable to reach multiplayer arena server.');
       }
     },
-    [playerName, playerSkin, bluetoothDevice]
+    [playerName, playerCustomization, bluetoothDevice]
   );
 
   useEffect(() => {
@@ -927,14 +1013,19 @@ export default function App() {
 
   const bestScore = highScores[0]?.score ?? 0;
   const qualifies = settings.mode === '1P' && qualifiesForHighScore(p1Score, highScores);
+  const effectiveLocalPlayerId =
+    settings.mode === 'MEGA' && !roomState ? 'local-player' : localPlayerId;
 
   return (
     <div className="h-dvh w-screen overflow-hidden flex flex-col bg-[#080A0F] text-[#F3F4F6]">
       <TopHudBar
         gameState={gameState}
         settings={settings}
+        p1Skin={playerCustomization.skin}
         p1Score={p1Score}
         p1Length={p1Length}
+        p1Combo={p1Combo}
+        p1PowerUps={p1PowerUps}
         p2Score={p2Score}
         p2Length={p2Length}
         p1RoundWins={p1RoundWins}
@@ -944,6 +1035,7 @@ export default function App() {
         bestScore={bestScore}
         muted={muted}
         isFullscreen={isFullscreen}
+        controlScheme={controlScheme}
         bluetoothDevice={bluetoothDevice}
         megaRank={megaRank}
         megaTotal={megaTotal}
@@ -952,6 +1044,10 @@ export default function App() {
         megaRoomCode={roomState?.code ?? null}
         onToggleMute={() => setMuted((m) => !m)}
         onToggleFullscreen={handleToggleFullscreen}
+        onToggleControlScheme={() => {
+          soundFX.playMenuClick();
+          setControlScheme((c) => (c === 'DPAD' ? 'SWIPE' : 'DPAD'));
+        }}
         onTogglePause={handleTogglePause}
         onOpenMenu={handleOpenMenu}
         onOpenLeaderboard={() => {
@@ -967,7 +1063,7 @@ export default function App() {
           settings={settings}
           gameState={gameState}
           frameTrigger={frameTrigger}
-          localPlayerId={localPlayerId}
+          localPlayerId={effectiveLocalPlayerId}
           onSwipeTurn={handlePlayerTurn}
           onContainerResize={handleContainerResize}
         />
@@ -975,6 +1071,7 @@ export default function App() {
         <Overlays
           gameState={gameState}
           settings={settings}
+          controlScheme={controlScheme}
           countdownValue={countdownValue}
           roundOutcome={worldRef.current.roundOutcome}
           p1Score={p1Score}
@@ -990,8 +1087,8 @@ export default function App() {
           qualifiesHighScore={qualifies}
           scoreSaved={scoreSaved}
           playerName={playerName}
-          playerSkin={playerSkin}
-          localPlayerId={localPlayerId}
+          playerCustomization={playerCustomization}
+          localPlayerId={effectiveLocalPlayerId}
           bluetoothDevice={bluetoothDevice}
           bluetoothStatusMsg={bluetoothStatusMsg}
           bluetoothScanning={bluetoothScanning}
@@ -1007,22 +1104,30 @@ export default function App() {
             if (roomState) {
               multiplayerClient.updateProfile({
                 name,
-                skin: playerSkin,
+                skin: playerCustomization.skin,
+                customization: playerCustomization,
                 bluetoothLabel: bluetoothDevice?.name,
               });
             }
           }}
-          onChangePlayerSkin={(skin) => {
+          onChangePlayerCustomization={(patch) => {
             soundFX.playMenuClick();
-            setPlayerSkin(skin);
+            const next = { ...playerCustomization, ...patch };
+            setPlayerCustomization(next);
             if (roomState) {
               multiplayerClient.updateProfile({
                 name: playerName,
-                skin,
+                skin: next.skin,
+                customization: next,
                 bluetoothLabel: bluetoothDevice?.name,
               });
             }
           }}
+          onChangeControlScheme={(scheme) => {
+            soundFX.playMenuClick();
+            setControlScheme(scheme);
+          }}
+          onDpadTurn={handlePlayerTurn}
           onPairBluetooth={handlePairBluetooth}
           onDisconnectBluetooth={handleDisconnectBluetooth}
           onRefreshRooms={() => {

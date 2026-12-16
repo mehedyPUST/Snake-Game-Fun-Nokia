@@ -1,8 +1,10 @@
 import {
+  ControlScheme,
   DuelStats,
   GameSettings,
   HighScoreEntry,
   MegaStats,
+  SnakeCustomization,
   SnakeSkinId,
 } from '../types/game';
 
@@ -15,13 +17,23 @@ const PROFILE_KEY = 'viper_grid_profile_v1';
 export interface UserPrefs {
   muted: boolean;
   crtEnabled: boolean;
+  controlScheme: ControlScheme;
   settings: GameSettings;
 }
 
 export interface PlayerProfile {
   name: string;
   skin: SnakeSkinId;
+  customization: SnakeCustomization;
 }
+
+export const DEFAULT_CUSTOMIZATION: SnakeCustomization = {
+  skin: 'LIME',
+  pattern: 'SPOTTED',
+  headStyle: 'CLASSIC',
+  eyeStyle: 'FIERCE',
+  trail: 'NONE',
+};
 
 const DEFAULT_HIGH_SCORES: HighScoreEntry[] = [
   { id: 'def-1', initials: 'ACE', score: 240, speed: 'ARCADE', walls: 'SOLID', date: '2026-01-15' },
@@ -40,6 +52,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   theme: 'NOKIA_CLASSIC',
   megaSize: 'MASSIVE',
   megaDuration: 120,
+  powerUpsEnabled: true,
+  p2Skin: 'AZURE',
 };
 
 export function loadHighScores(): HighScoreEntry[] {
@@ -86,6 +100,7 @@ export function loadPrefs(): UserPrefs {
       return {
         muted: false,
         crtEnabled: true,
+        controlScheme: 'SWIPE',
         settings: DEFAULT_SETTINGS,
       };
     }
@@ -93,6 +108,7 @@ export function loadPrefs(): UserPrefs {
     return {
       muted: Boolean(parsed.muted),
       crtEnabled: parsed.crtEnabled !== undefined ? Boolean(parsed.crtEnabled) : true,
+      controlScheme: parsed.controlScheme === 'DPAD' ? 'DPAD' : 'SWIPE',
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings || {}),
@@ -102,6 +118,7 @@ export function loadPrefs(): UserPrefs {
     return {
       muted: false,
       crtEnabled: true,
+      controlScheme: 'SWIPE',
       settings: DEFAULT_SETTINGS,
     };
   }
@@ -169,15 +186,30 @@ export function loadPlayerProfile(): PlayerProfile {
       return {
         name: `Viper-${Math.floor(10 + Math.random() * 89)}`,
         skin: 'LIME',
+        customization: { ...DEFAULT_CUSTOMIZATION },
       };
     }
     const parsed = JSON.parse(raw);
+    const skin: SnakeSkinId = parsed.customization?.skin || parsed.skin || 'LIME';
+    const customization: SnakeCustomization = {
+      ...DEFAULT_CUSTOMIZATION,
+      ...(parsed.customization || {}),
+      skin,
+    };
     return {
-      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim().slice(0, 14) : 'Viper',
-      skin: parsed.skin || 'LIME',
+      name:
+        typeof parsed.name === 'string' && parsed.name.trim()
+          ? parsed.name.trim().slice(0, 14)
+          : 'Viper',
+      skin,
+      customization,
     };
   } catch {
-    return { name: 'Viper', skin: 'LIME' };
+    return {
+      name: 'Viper',
+      skin: 'LIME',
+      customization: { ...DEFAULT_CUSTOMIZATION },
+    };
   }
 }
 

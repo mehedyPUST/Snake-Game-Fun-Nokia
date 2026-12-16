@@ -1,4 +1,5 @@
 import type {
+  ActivePowerUps,
   ArenaMap,
   Direction,
   EngineWorld,
@@ -9,9 +10,12 @@ import type {
   MegaStanding,
   Particle,
   Point,
+  PortalPair,
+  PowerUpKind,
   RoomConfig,
   RoomParticipant,
   ScorePopup,
+  SnakeCustomization,
   SnakeEntity,
   SnakeSkinId,
   SpeedPreset,
@@ -35,6 +39,8 @@ export const SNAKE_SKIN_ORDER: SnakeSkinId[] = [
   'CORAL',
   'TEAL',
   'BRONZE',
+  'OBSIDIAN_FLAME',
+  'FROST_PEARL',
 ];
 
 const SKIN_BURST_COLOR: Record<SnakeSkinId, string> = {
@@ -46,6 +52,8 @@ const SKIN_BURST_COLOR: Record<SnakeSkinId, string> = {
   CORAL: '#FB7185',
   TEAL: '#2DD4BF',
   BRONZE: '#F97316',
+  OBSIDIAN_FLAME: '#F97316',
+  FROST_PEARL: '#BAE6FD',
 };
 
 const OPPOSITE_DIR: Record<Direction, Direction> = {
@@ -63,6 +71,27 @@ const DIR_DELTA: Record<Direction, Point> = {
 };
 
 const ALL_DIRS: Direction[] = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
+const POWER_UP_KINDS: PowerUpKind[] = ['SHIELD', 'MAGNET', 'FRENZY', 'GHOST'];
+const COMBO_WINDOW_TICKS = 36;
+
+export function emptyPowerUps(): ActivePowerUps {
+  return {
+    shield: false,
+    magnetTicks: 0,
+    frenzyTicks: 0,
+    ghostTicks: 0,
+  };
+}
+
+export function defaultCustomization(skin: SnakeSkinId = 'LIME'): SnakeCustomization {
+  return {
+    skin,
+    pattern: 'SPOTTED',
+    headStyle: 'CLASSIC',
+    eyeStyle: 'FIERCE',
+    trail: 'NONE',
+  };
+}
 
 export function computeResponsiveGrid(width: number, height: number): GridSize {
   if (width <= 0 || height <= 0) return DEFAULT_GRID;
@@ -75,14 +104,19 @@ export function computeResponsiveGrid(width: number, height: number): GridSize {
 export function getTickIntervalMs(speed: SpeedPreset, totalApplesEaten: number): number {
   const base = speed === 'CHILL' ? 128 : speed === 'ARCADE' ? 96 : 68;
   const minMs = speed === 'CHILL' ? 78 : speed === 'ARCADE' ? 56 : 44;
-  return Math.max(minMs, base - Math.floor(totalApplesEaten * 0.9));
+  return Math.max(minMs, base - Math.floor(totalApplesEaten * 0.85));
 }
 
 export function getLevelNumber(totalApplesEaten: number): number {
   return 1 + Math.floor(totalApplesEaten / 5);
 }
 
-export function buildObstacles(map: ArenaMap, cols: number, rows: number, isMega = false): Point[] {
+export function buildObstacles(
+  map: ArenaMap,
+  cols: number,
+  rows: number,
+  isMega = false
+): Point[] {
   if (map === 'OPEN') return [];
 
   if (isMega) {
@@ -103,12 +137,10 @@ export function buildObstacles(map: ArenaMap, cols: number, rows: number, isMega
       }
     };
 
-    // Symmetric tactical monoliths across the mega arena sectors
-    const sectorsX = [0.2, 0.38, 0.62, 0.8];
-    const sectorsY = [0.22, 0.5, 0.78];
+    const sectorsX = map === 'PORTALS' ? [0.24, 0.76] : [0.2, 0.38, 0.62, 0.8];
+    const sectorsY = map === 'PORTALS' ? [0.28, 0.72] : [0.22, 0.5, 0.78];
     for (const fx of sectorsX) {
       for (const fy of sectorsY) {
-        // Leave dead-center cross lane slightly more open
         if (Math.abs(fx - 0.5) < 0.15 && Math.abs(fy - 0.5) < 0.1) continue;
         const cx = Math.floor(cols * fx);
         const cy = Math.floor(rows * fy);
@@ -116,18 +148,32 @@ export function buildObstacles(map: ArenaMap, cols: number, rows: number, isMega
       }
     }
 
-    // Center cross-guard pillars around the Golden Orb zone
-    const midX = Math.floor(cols / 2);
-    const midY = Math.floor(rows / 2);
-    addBlock(midX - 6, midY - 4, 2, 2);
-    addBlock(midX + 4, midY - 4, 2, 2);
-    addBlock(midX - 6, midY + 2, 2, 2);
-    addBlock(midX + 4, midY + 2, 2, 2);
+    if (map === 'PILLARS') {
+      const midX = Math.floor(cols / 2);
+      const midY = Math.floor(rows / 2);
+      addBlock(midX - 6, midY - 4, 2, 2);
+      addBlock(midX + 4, midY - 4, 2, 2);
+      addBlock(midX - 6, midY + 2, 2, 2);
+      addBlock(midX + 4, midY + 2, 2, 2);
+    }
 
     return obstacles;
   }
 
-  // Standard 1P/2P: 4 symmetric 2x2 stone pillars clear of horizontal center spawn row
+  if (map === 'PORTALS') {
+    // Minimal 2 center guard stones for Portal Arena
+    const midX = Math.floor(cols / 2);
+    const midY = Math.floor(rows / 2);
+    if (rows < 14 || cols < 20) return [];
+    return [
+      { x: midX - 1, y: Math.max(3, midY - 4) },
+      { x: midX, y: Math.max(3, midY - 4) },
+      { x: midX - 1, y: Math.min(rows - 4, midY + 4) },
+      { x: midX, y: Math.min(rows - 4, midY + 4) },
+    ];
+  }
+
+  // Standard 1P/2P PILLARS: 4 symmetric 2x2 stone pillars clear of horizontal center spawn row
   const leftX = Math.max(3, Math.floor(cols * 0.22));
   const rightX = Math.min(cols - 5, Math.ceil(cols * 0.78) - 2);
   const topY = Math.max(3, Math.floor(rows * 0.22));
@@ -159,6 +205,46 @@ export function buildObstacles(map: ArenaMap, cols: number, rows: number, isMega
   return candidates.filter((p) => Math.abs(p.y - midY) > 1);
 }
 
+export function buildPortals(
+  map: ArenaMap,
+  cols: number,
+  rows: number,
+  obstacles: Point[]
+): PortalPair[] {
+  if (map !== 'PORTALS' || cols < 16 || rows < 12) return [];
+
+  const obsSet = new Set(obstacles.map((o) => `${o.x},${o.y}`));
+  const nudgeFree = (p: Point): Point => {
+    if (!obsSet.has(`${p.x},${p.y}`)) return p;
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = Math.max(2, Math.min(cols - 3, p.x + dx));
+        const ny = Math.max(2, Math.min(rows - 3, p.y + dy));
+        if (!obsSet.has(`${nx},${ny}`)) return { x: nx, y: ny };
+      }
+    }
+    return p;
+  };
+
+  const marginX = Math.max(3, Math.floor(cols * 0.16));
+  const marginY = Math.max(3, Math.floor(rows * 0.2));
+
+  return [
+    {
+      id: 'portal-cyan',
+      a: nudgeFree({ x: marginX, y: marginY }),
+      b: nudgeFree({ x: cols - 1 - marginX, y: rows - 1 - marginY }),
+      color: '#38BDF8',
+    },
+    {
+      id: 'portal-amber',
+      a: nudgeFree({ x: cols - 1 - marginX, y: marginY }),
+      b: nudgeFree({ x: marginX, y: rows - 1 - marginY }),
+      color: '#F59E0B',
+    },
+  ];
+}
+
 function samePoint(a: Point, b: Point): boolean {
   return a.x === b.x && a.y === b.y;
 }
@@ -168,10 +254,15 @@ function findFreeCell(
   rows: number,
   snakes: SnakeEntity[],
   foods: FoodItem[],
-  obstacles: Point[]
+  obstacles: Point[],
+  portals: PortalPair[] = []
 ): Point | null {
   const occupied = new Set<string>();
   for (const obs of obstacles) occupied.add(`${obs.x},${obs.y}`);
+  for (const pr of portals) {
+    occupied.add(`${pr.a.x},${pr.a.y}`);
+    occupied.add(`${pr.b.x},${pr.b.y}`);
+  }
   for (const s of snakes) {
     for (const seg of s.body) occupied.add(`${seg.x},${seg.y}`);
   }
@@ -179,9 +270,8 @@ function findFreeCell(
     occupied.add(`${f.position.x},${f.position.y}`);
   }
 
-  // Fast random probe first for massive arenas (100x70+)
   if (cols * rows > 1600) {
-    for (let attempt = 0; attempt < 180; attempt++) {
+    for (let attempt = 0; attempt < 200; attempt++) {
       const x = Math.floor(Math.random() * cols);
       const y = Math.floor(Math.random() * rows);
       if (!occupied.has(`${x},${y}`)) {
@@ -204,15 +294,46 @@ function findFreeCell(
 
 export function createInitialWorld(
   settings: GameSettings,
-  gridSize: GridSize = DEFAULT_GRID
+  gridSize: GridSize = DEFAULT_GRID,
+  playerCustomization?: SnakeCustomization,
+  playerName?: string
 ): EngineWorld {
+  const p1Custom = playerCustomization ?? defaultCustomization('LIME');
+  const p2Skin =
+    settings.p2Skin && settings.p2Skin !== p1Custom.skin
+      ? settings.p2Skin
+      : p1Custom.skin === 'AZURE'
+      ? 'CRIMSON'
+      : 'AZURE';
+
   if (settings.mode === 'MEGA') {
     const megaDims = MEGA_ARENA_DIMENSIONS[settings.megaSize || 'MASSIVE'];
     return createMegaWorld(
       [
-        { playerId: 'preview-1', name: 'Viper 1', skin: 'LIME', ready: true, isHost: true },
-        { playerId: 'preview-2', name: 'Cobalt', skin: 'AZURE', ready: true, isHost: false },
-        { playerId: 'preview-3', name: 'Crimson', skin: 'CRIMSON', ready: true, isHost: false },
+        {
+          playerId: 'preview-1',
+          name: playerName?.trim() || 'Viper 1',
+          skin: p1Custom.skin,
+          customization: p1Custom,
+          ready: true,
+          isHost: true,
+        },
+        {
+          playerId: 'preview-2',
+          name: 'Cobalt',
+          skin: 'AZURE',
+          customization: { ...defaultCustomization('AZURE'), pattern: 'STRIPED', headStyle: 'VIPER_HORNS' },
+          ready: true,
+          isHost: false,
+        },
+        {
+          playerId: 'preview-3',
+          name: 'Crimson',
+          skin: 'CRIMSON',
+          customization: { ...defaultCustomization('CRIMSON'), pattern: 'DIAMOND', headStyle: 'CROWNED' },
+          ready: true,
+          isHost: false,
+        },
       ],
       {
         arenaSize: settings.megaSize || 'MASSIVE',
@@ -221,6 +342,7 @@ export function createInitialWorld(
         map: settings.map,
         durationSec: settings.megaDuration || 120,
         botCount: 3,
+        powerUpsEnabled: settings.powerUpsEnabled,
       },
       megaDims
     );
@@ -228,6 +350,7 @@ export function createInitialWorld(
 
   const { cols, rows } = gridSize;
   const obstacles = buildObstacles(settings.map, cols, rows, false);
+  const portals = buildPortals(settings.map, cols, rows, obstacles);
   const midY = Math.floor(rows / 2);
 
   const p1HeadX =
@@ -250,13 +373,22 @@ export function createInitialWorld(
     { x: p2HeadX + 3, y: midY },
   ];
 
+  const p2Custom: SnakeCustomization = {
+    skin: p2Skin,
+    pattern: 'STRIPED',
+    headStyle: 'CLASSIC',
+    eyeStyle: 'FIERCE',
+    trail: p1Custom.trail === 'NONE' ? 'NONE' : 'SPARKLE',
+  };
+
   const snakes: SnakeEntity[] =
     settings.mode === '1P'
       ? [
           {
             id: 1,
-            name: 'Player 1',
-            skin: 'LIME',
+            name: playerName?.trim() || 'Player 1',
+            skin: p1Custom.skin,
+            customization: p1Custom,
             body: p1Body,
             prevBody: p1Body.map((p) => ({ ...p })),
             direction: 'RIGHT',
@@ -264,6 +396,9 @@ export function createInitialWorld(
             growPending: 0,
             score: 0,
             applesEaten: 0,
+            comboCount: 0,
+            comboTimerTicks: 0,
+            powerUps: emptyPowerUps(),
             alive: true,
             eatPulses: [],
           },
@@ -271,8 +406,9 @@ export function createInitialWorld(
       : [
           {
             id: 1,
-            name: 'Player 1',
-            skin: 'LIME',
+            name: playerName?.trim() || 'Player 1',
+            skin: p1Custom.skin,
+            customization: p1Custom,
             body: p1Body,
             prevBody: p1Body.map((p) => ({ ...p })),
             direction: 'RIGHT',
@@ -280,13 +416,17 @@ export function createInitialWorld(
             growPending: 0,
             score: 0,
             applesEaten: 0,
+            comboCount: 0,
+            comboTimerTicks: 0,
+            powerUps: emptyPowerUps(),
             alive: true,
             eatPulses: [],
           },
           {
             id: 2,
             name: 'Player 2',
-            skin: 'AZURE',
+            skin: p2Custom.skin,
+            customization: p2Custom,
             body: p2Body,
             prevBody: p2Body.map((p) => ({ ...p })),
             direction: 'LEFT',
@@ -294,6 +434,9 @@ export function createInitialWorld(
             growPending: 0,
             score: 0,
             applesEaten: 0,
+            comboCount: 0,
+            comboTimerTicks: 0,
+            powerUps: emptyPowerUps(),
             alive: true,
             eatPulses: [],
           },
@@ -302,7 +445,7 @@ export function createInitialWorld(
   const foods: FoodItem[] = [];
   const targetApples = settings.mode === '2P' ? 2 : 1;
   for (let i = 0; i < targetApples; i++) {
-    const pos = findFreeCell(cols, rows, snakes, foods, obstacles);
+    const pos = findFreeCell(cols, rows, snakes, foods, obstacles, portals);
     if (pos) {
       foods.push({
         id: `apple-init-${i}`,
@@ -320,8 +463,10 @@ export function createInitialWorld(
     snakes,
     foods,
     obstacles,
+    portals,
     particles: [],
     popups: [],
+    screenShake: 0,
     roundOutcome: { winner: null, reason: '' },
   };
 }
@@ -342,17 +487,33 @@ export function createMegaWorld(
     playerId: string;
     name: string;
     skin: SnakeSkinId;
+    customization: SnakeCustomization;
     isBot: boolean;
   }[] = participants.map((p) => ({
     playerId: p.playerId,
     name: p.name,
-    skin: p.skin,
+    skin: p.customization?.skin || p.skin,
+    customization: p.customization ?? defaultCustomization(p.skin),
     isBot: false,
   }));
 
   const usedSkins = new Set(entries.map((e) => e.skin));
   const maxTotal = 8;
   const botsToAdd = Math.max(0, Math.min(config.botCount, maxTotal - entries.length));
+  const botPatterns: SnakeCustomization['pattern'][] = [
+    'DIAMOND',
+    'STRIPED',
+    'NEON_SPINE',
+    'CAMO',
+    'SPOTTED',
+  ];
+  const botHeads: SnakeCustomization['headStyle'][] = [
+    'VIPER_HORNS',
+    'MECHA_VISOR',
+    'CLASSIC',
+    'CROWNED',
+  ];
+
   for (let b = 0; b < botsToAdd; b++) {
     const skin =
       SNAKE_SKIN_ORDER.find((s) => !usedSkins.has(s)) ??
@@ -362,6 +523,13 @@ export function createMegaWorld(
       playerId: `bot-${b + 1}`,
       name: `${BOT_NAMES[b % BOT_NAMES.length]}`,
       skin,
+      customization: {
+        skin,
+        pattern: botPatterns[b % botPatterns.length],
+        headStyle: botHeads[b % botHeads.length],
+        eyeStyle: b % 2 === 0 ? 'SLIT' : 'CYBER',
+        trail: 'NONE',
+      },
       isBot: true,
     });
   }
@@ -377,7 +545,6 @@ export function createMegaWorld(
     const headX = Math.max(8, Math.min(cols - 9, Math.round(cx + Math.cos(angle) * rx)));
     const headY = Math.max(8, Math.min(rows - 9, Math.round(cy + Math.sin(angle) * ry)));
 
-    // Point inward toward center
     const dx = cx - headX;
     const dy = cy - headY;
     let dir: Direction = 'RIGHT';
@@ -395,12 +562,17 @@ export function createMegaWorld(
       obstacleSet.delete(`${sx},${sy}`);
       body.push({ x: sx, y: sy });
     }
+    // Clear 3 cells ahead of spawn head so snakes never immediately crash into a pillar
+    for (let ahead = 1; ahead <= 3; ahead++) {
+      obstacleSet.delete(`${headX + delta.x * ahead},${headY + delta.y * ahead}`);
+    }
 
     return {
       id: idx + 1,
       playerId: entry.playerId,
       name: entry.name,
       skin: entry.skin,
+      customization: entry.customization,
       isBot: entry.isBot,
       body,
       prevBody: body.map((p) => ({ ...p })),
@@ -409,18 +581,21 @@ export function createMegaWorld(
       growPending: 0,
       score: 0,
       applesEaten: 0,
+      comboCount: 0,
+      comboTimerTicks: 0,
+      powerUps: emptyPowerUps(),
       alive: true,
       eatPulses: [],
     };
   });
 
-  // Clear any obstacle touching spawn heads
   const cleanObstacles = obstacles.filter((o) => obstacleSet.has(`${o.x},${o.y}`));
+  const portals = buildPortals(config.map, cols, rows, cleanObstacles);
 
   const foods: FoodItem[] = [];
   const targetApples = getDesiredAppleCount(cols, rows, 'MEGA');
   for (let i = 0; i < targetApples; i++) {
-    const pos = findFreeCell(cols, rows, snakes, foods, cleanObstacles);
+    const pos = findFreeCell(cols, rows, snakes, foods, cleanObstacles, portals);
     if (pos) {
       foods.push({
         id: `apple-mega-${i}`,
@@ -432,7 +607,7 @@ export function createMegaWorld(
   }
 
   for (let g = 0; g < 2; g++) {
-    const pos = findFreeCell(cols, rows, snakes, foods, cleanObstacles);
+    const pos = findFreeCell(cols, rows, snakes, foods, cleanObstacles, portals);
     if (pos) {
       foods.push({
         id: `golden-mega-init-${g}`,
@@ -451,8 +626,10 @@ export function createMegaWorld(
     snakes,
     foods,
     obstacles: cleanObstacles,
+    portals,
     particles: [],
     popups: [],
+    screenShake: 0,
     roundOutcome: { winner: null, reason: '' },
   };
 }
@@ -506,8 +683,24 @@ function spawnBurst(
 export interface TickEvents {
   ateAppleBy: number[];
   ateGoldenBy: number[];
+  powerUpPickedBy: number[];
+  shieldSaved: boolean;
+  warped: boolean;
   crashed: boolean;
   roundEnded: boolean;
+  highestCombo: number;
+}
+
+function findPortalExit(portals: PortalPair[], point: Point): { exit: Point; color: string } | null {
+  for (const pr of portals) {
+    if (samePoint(pr.a, point)) return { exit: pr.b, color: pr.color };
+    if (samePoint(pr.b, point)) return { exit: pr.a, color: pr.color };
+  }
+  return null;
+}
+
+function isPowerUpKind(kind: FoodItem['kind']): kind is PowerUpKind {
+  return kind === 'SHIELD' || kind === 'MAGNET' || kind === 'FRENZY' || kind === 'GHOST';
 }
 
 export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvents {
@@ -515,13 +708,64 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
   const events: TickEvents = {
     ateAppleBy: [],
     ateGoldenBy: [],
+    powerUpPickedBy: [],
+    shieldSaved: false,
+    warped: false,
     crashed: false,
     roundEnded: false,
+    highestCombo: 1,
   };
 
   world.foods = world.foods.filter(
     (f) => f.expiresAtTick === undefined || world.tick < f.expiresAtTick
   );
+
+  // Tick down active power-ups & combo timers, and apply Magnet pull
+  const obstacleSet = new Set(world.obstacles.map((o) => `${o.x},${o.y}`));
+  const portalMap = new Set<string>();
+  for (const pr of world.portals) {
+    portalMap.add(`${pr.a.x},${pr.a.y}`);
+    portalMap.add(`${pr.b.x},${pr.b.y}`);
+  }
+
+  for (const snake of world.snakes) {
+    if (!snake.alive) continue;
+    if (snake.comboTimerTicks > 0) {
+      snake.comboTimerTicks -= 1;
+      if (snake.comboTimerTicks === 0) {
+        snake.comboCount = 0;
+      }
+    }
+    if (snake.powerUps.magnetTicks > 0) snake.powerUps.magnetTicks -= 1;
+    if (snake.powerUps.frenzyTicks > 0) snake.powerUps.frenzyTicks -= 1;
+    if (snake.powerUps.ghostTicks > 0) snake.powerUps.ghostTicks -= 1;
+
+    // Magnet pulls nearby regular apples & loot toward head
+    if (snake.powerUps.magnetTicks > 0 && snake.body.length > 0) {
+      const head = snake.body[0];
+      for (const f of world.foods) {
+        if (f.kind !== 'APPLE' && f.kind !== 'LOOT') continue;
+        const dx = head.x - f.position.x;
+        const dy = head.y - f.position.y;
+        const dist = Math.abs(dx) + Math.abs(dy);
+        if (dist > 1 && dist <= 4) {
+          const stepX = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
+          const stepY = Math.abs(dy) > Math.abs(dx) ? Math.sign(dy) : 0;
+          const tx = f.position.x + stepX;
+          const ty = f.position.y + stepY;
+          if (
+            tx >= 0 &&
+            tx < world.cols &&
+            ty >= 0 &&
+            ty < world.rows &&
+            !obstacleSet.has(`${tx},${ty}`)
+          ) {
+            f.position = { x: tx, y: ty };
+          }
+        }
+      }
+    }
+  }
 
   const nextHeads = new Map<number, Point>();
   const willGrow = new Map<number, boolean>();
@@ -541,39 +785,132 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       ny = (ny + world.rows) % world.rows;
     }
 
-    const headPoint = { x: nx, y: ny };
+    let headPoint = { x: nx, y: ny };
+
+    // Portal warp check (only if inside arena bounds)
+    if (
+      headPoint.x >= 0 &&
+      headPoint.x < world.cols &&
+      headPoint.y >= 0 &&
+      headPoint.y < world.rows &&
+      world.portals.length > 0
+    ) {
+      const warp = findPortalExit(world.portals, headPoint);
+      if (warp) {
+        const outX = warp.exit.x + delta.x;
+        const outY = warp.exit.y + delta.y;
+        const wrappedOutX = settings.walls === 'WRAP' ? (outX + world.cols) % world.cols : outX;
+        const wrappedOutY = settings.walls === 'WRAP' ? (outY + world.rows) % world.rows : outY;
+        if (
+          wrappedOutX >= 0 &&
+          wrappedOutX < world.cols &&
+          wrappedOutY >= 0 &&
+          wrappedOutY < world.rows &&
+          !obstacleSet.has(`${wrappedOutX},${wrappedOutY}`)
+        ) {
+          spawnBurst(world.particles, headPoint, warp.color, 10);
+          headPoint = { x: wrappedOutX, y: wrappedOutY };
+          spawnBurst(world.particles, headPoint, warp.color, 12);
+          events.warped = true;
+        }
+      }
+    }
+
     nextHeads.set(snake.id, headPoint);
 
     const foodHit = world.foods.find((f) => samePoint(f.position, headPoint));
-    const grows = Boolean(foodHit) || snake.growPending > 0;
+    const grows = Boolean(foodHit && !isPowerUpKind(foodHit.kind)) || snake.growPending > 0;
     willGrow.set(snake.id, grows);
   }
 
-  const obstacleSet = new Set(world.obstacles.map((o) => `${o.x},${o.y}`));
   const deathReasons = new Map<number, string>();
 
-  for (const snake of world.snakes) {
-    if (!snake.alive) continue;
-    const nh = nextHeads.get(snake.id)!;
+  const checkCellHazard = (
+    snake: SnakeEntity,
+    pt: Point,
+    aliveList: SnakeEntity[]
+  ): string | null => {
     if (
       settings.walls === 'SOLID' &&
-      (nh.x < 0 || nh.x >= world.cols || nh.y < 0 || nh.y >= world.rows)
+      (pt.x < 0 || pt.x >= world.cols || pt.y < 0 || pt.y >= world.rows)
     ) {
-      deathReasons.set(snake.id, 'Hit Arena Wall');
-      continue;
+      return 'Hit Arena Wall';
     }
-    if (obstacleSet.has(`${nh.x},${nh.y}`)) {
-      deathReasons.set(snake.id, 'Hit Stone Pillar');
-      continue;
+    const isGhost = snake.powerUps.ghostTicks > 0;
+    if (!isGhost && obstacleSet.has(`${pt.x},${pt.y}`)) {
+      return 'Hit Stone Pillar';
+    }
+    if (!isGhost) {
+      for (const other of aliveList) {
+        const otherWillGrow = willGrow.get(other.id) ?? false;
+        const bodySlice = otherWillGrow
+          ? other.body
+          : other.body.slice(0, Math.max(0, other.body.length - 1));
+        if (bodySlice.some((seg) => samePoint(seg, pt))) {
+          return other.id === snake.id ? 'Self Collision' : `Hit ${other.name}`;
+        }
+      }
+    }
+    return null;
+  };
+
+  const aliveSnakes = world.snakes.filter((s) => s.alive);
+
+  // Evaluate hazards + Shield deflection
+  for (const snake of aliveSnakes) {
+    const nh = nextHeads.get(snake.id)!;
+    const hazard = checkCellHazard(snake, nh, aliveSnakes);
+    if (hazard) {
+      if (snake.powerUps.shield) {
+        // Attempt safe deflection to a perpendicular direction
+        const perpDirs: Direction[] =
+          snake.direction === 'LEFT' || snake.direction === 'RIGHT'
+            ? ['UP', 'DOWN']
+            : ['LEFT', 'RIGHT'];
+        let deflected = false;
+        for (const candDir of perpDirs) {
+          const d = DIR_DELTA[candDir];
+          let cx = snake.body[0].x + d.x;
+          let cy = snake.body[0].y + d.y;
+          if (settings.walls === 'WRAP') {
+            cx = (cx + world.cols) % world.cols;
+            cy = (cy + world.rows) % world.rows;
+          }
+          const candPt = { x: cx, y: cy };
+          if (!checkCellHazard(snake, candPt, aliveSnakes)) {
+            snake.direction = candDir;
+            snake.inputQueue = [];
+            nextHeads.set(snake.id, candPt);
+            deflected = true;
+            break;
+          }
+        }
+        if (deflected) {
+          snake.powerUps.shield = false;
+          events.shieldSaved = true;
+          world.screenShake = Math.max(world.screenShake, 7);
+          spawnBurst(world.particles, snake.body[0], '#38BDF8', 18);
+          world.popups.push({
+            x: snake.body[0].x + 0.5,
+            y: snake.body[0].y,
+            text: 'SHIELD!',
+            color: '#7DD3FC',
+            life: 0,
+            maxLife: 24,
+          });
+          continue;
+        }
+      }
+      deathReasons.set(snake.id, hazard);
     }
   }
 
   // Head-on collisions across all alive snake pairs
-  const aliveSnakes = world.snakes.filter((s) => s.alive);
   for (let i = 0; i < aliveSnakes.length; i++) {
     for (let j = i + 1; j < aliveSnakes.length; j++) {
       const s1 = aliveSnakes[i];
       const s2 = aliveSnakes[j];
+      if (s1.powerUps.ghostTicks > 0 || s2.powerUps.ghostTicks > 0) continue;
       const nh1 = nextHeads.get(s1.id);
       const nh2 = nextHeads.get(s2.id);
       if (!nh1 || !nh2) continue;
@@ -581,33 +918,31 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       const sameCell = samePoint(nh1, nh2);
       const swappedHeads = samePoint(nh1, s2.body[0]) && samePoint(nh2, s1.body[0]);
       if (sameCell || swappedHeads) {
-        if (!deathReasons.has(s1.id)) deathReasons.set(s1.id, 'Head-On Collision');
-        if (!deathReasons.has(s2.id)) deathReasons.set(s2.id, 'Head-On Collision');
+        if (s1.powerUps.shield && !s2.powerUps.shield) {
+          s1.powerUps.shield = false;
+          events.shieldSaved = true;
+          spawnBurst(world.particles, nh1, '#38BDF8', 16);
+          deathReasons.set(s2.id, 'Shield Bash');
+        } else if (s2.powerUps.shield && !s1.powerUps.shield) {
+          s2.powerUps.shield = false;
+          events.shieldSaved = true;
+          spawnBurst(world.particles, nh2, '#38BDF8', 16);
+          deathReasons.set(s1.id, 'Shield Bash');
+        } else {
+          if (!deathReasons.has(s1.id)) deathReasons.set(s1.id, 'Head-On Collision');
+          if (!deathReasons.has(s2.id)) deathReasons.set(s2.id, 'Head-On Collision');
+        }
       }
     }
   }
 
-  // Body collisions across all snakes
+  // Award Mega takedown bonus if snake crashed into another snake
   for (const snake of aliveSnakes) {
-    if (deathReasons.has(snake.id)) continue;
-    const nh = nextHeads.get(snake.id)!;
-
-    for (const other of aliveSnakes) {
-      const otherWillGrow = willGrow.get(other.id) ?? false;
-      const bodySlice = otherWillGrow
-        ? other.body
-        : other.body.slice(0, Math.max(0, other.body.length - 1));
-
-      if (bodySlice.some((seg) => samePoint(seg, nh))) {
-        deathReasons.set(
-          snake.id,
-          other.id === snake.id ? 'Self Collision' : `Hit ${other.name}`
-        );
-        if (other.id !== snake.id && settings.mode === 'MEGA') {
-          other.score += 25;
-        }
-        break;
-      }
+    const reason = deathReasons.get(snake.id);
+    if (reason && reason.startsWith('Hit ') && settings.mode === 'MEGA') {
+      const killerName = reason.slice(4);
+      const killer = aliveSnakes.find((o) => o.name === killerName && o.id !== snake.id);
+      if (killer) killer.score += 25;
     }
   }
 
@@ -620,6 +955,7 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       snake.deathReason = reason;
       snake.eliminatedAtTick = world.tick;
       events.crashed = true;
+      world.screenShake = Math.max(world.screenShake, 10);
       const burstColor = snake.skin ? SKIN_BURST_COLOR[snake.skin] : '#3B82F6';
       spawnBurst(world.particles, snake.body[0], burstColor, 16);
       spawnBurst(world.particles, snake.body[0], '#FDE68A', 8);
@@ -667,47 +1003,114 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
 
     if (foodHit) {
       eatenFoodIds.add(foodHit.id);
-      snake.eatPulses.push(0);
-      if (foodHit.kind === 'GOLDEN') {
-        snake.score += 30;
-        snake.applesEaten += 1;
-        snake.growPending += 1;
-        events.ateGoldenBy.push(snake.id);
-        spawnBurst(world.particles, nh, '#FBBF24', 14);
-        world.popups.push({
-          x: nh.x + 0.5,
-          y: nh.y,
-          text: '+30',
-          color: '#FEF08A',
-          life: 0,
-          maxLife: 24,
-        });
-      } else if (foodHit.kind === 'LOOT') {
-        snake.score += 20;
-        snake.applesEaten += 1;
-        events.ateGoldenBy.push(snake.id);
-        spawnBurst(world.particles, nh, '#38BDF8', 10);
-        world.popups.push({
-          x: nh.x + 0.5,
-          y: nh.y,
-          text: '+20',
-          color: '#BAE6FD',
-          life: 0,
-          maxLife: 20,
-        });
+
+      if (isPowerUpKind(foodHit.kind)) {
+        events.powerUpPickedBy.push(snake.id);
+        snake.score += 15;
+        if (foodHit.kind === 'SHIELD') {
+          snake.powerUps.shield = true;
+          spawnBurst(world.particles, nh, '#38BDF8', 14);
+          world.popups.push({
+            x: nh.x + 0.5,
+            y: nh.y,
+            text: 'SHIELD',
+            color: '#7DD3FC',
+            life: 0,
+            maxLife: 24,
+          });
+        } else if (foodHit.kind === 'MAGNET') {
+          snake.powerUps.magnetTicks = 90;
+          spawnBurst(world.particles, nh, '#A855F7', 14);
+          world.popups.push({
+            x: nh.x + 0.5,
+            y: nh.y,
+            text: 'MAGNET',
+            color: '#D8B4FE',
+            life: 0,
+            maxLife: 24,
+          });
+        } else if (foodHit.kind === 'FRENZY') {
+          snake.powerUps.frenzyTicks = 95;
+          spawnBurst(world.particles, nh, '#F59E0B', 14);
+          world.popups.push({
+            x: nh.x + 0.5,
+            y: nh.y,
+            text: '2× FRENZY',
+            color: '#FDE68A',
+            life: 0,
+            maxLife: 24,
+          });
+        } else if (foodHit.kind === 'GHOST') {
+          snake.powerUps.ghostTicks = 75;
+          spawnBurst(world.particles, nh, '#E2E8F0', 14);
+          world.popups.push({
+            x: nh.x + 0.5,
+            y: nh.y,
+            text: 'GHOST',
+            color: '#F8FAFC',
+            life: 0,
+            maxLife: 24,
+          });
+        }
+        // Power-up orbs don't force extra body length unless growPending > 0
+        if (snake.growPending > 0) {
+          snake.growPending -= 1;
+        } else {
+          snake.body.pop();
+        }
       } else {
-        snake.score += 10;
-        snake.applesEaten += 1;
-        events.ateAppleBy.push(snake.id);
-        spawnBurst(world.particles, nh, '#EF4444', 10);
-        world.popups.push({
-          x: nh.x + 0.5,
-          y: nh.y,
-          text: '+10',
-          color: '#FFFFFF',
-          life: 0,
-          maxLife: 20,
-        });
+        snake.eatPulses.push(0);
+        snake.comboCount = snake.comboTimerTicks > 0 ? Math.min(5, snake.comboCount + 1) : 1;
+        snake.comboTimerTicks = COMBO_WINDOW_TICKS;
+        events.highestCombo = Math.max(events.highestCombo, snake.comboCount);
+
+        const frenzyMult = snake.powerUps.frenzyTicks > 0 ? 2 : 1;
+        const comboBonus = snake.comboCount > 1 ? snake.comboCount : 1;
+
+        if (foodHit.kind === 'GOLDEN') {
+          const pts = 30 * frenzyMult;
+          snake.score += pts;
+          snake.applesEaten += 1;
+          snake.growPending += 1;
+          events.ateGoldenBy.push(snake.id);
+          spawnBurst(world.particles, nh, '#FBBF24', 16);
+          world.popups.push({
+            x: nh.x + 0.5,
+            y: nh.y,
+            text: `+${pts}`,
+            color: '#FEF08A',
+            life: 0,
+            maxLife: 24,
+          });
+        } else if (foodHit.kind === 'LOOT') {
+          const pts = 20 * frenzyMult;
+          snake.score += pts;
+          snake.applesEaten += 1;
+          events.ateGoldenBy.push(snake.id);
+          spawnBurst(world.particles, nh, '#38BDF8', 10);
+          world.popups.push({
+            x: nh.x + 0.5,
+            y: nh.y,
+            text: `+${pts}`,
+            color: '#BAE6FD',
+            life: 0,
+            maxLife: 20,
+          });
+        } else {
+          const pts = 10 * comboBonus * frenzyMult;
+          snake.score += pts;
+          snake.applesEaten += 1;
+          events.ateAppleBy.push(snake.id);
+          spawnBurst(world.particles, nh, '#EF4444', 10);
+          world.popups.push({
+            x: nh.x + 0.5,
+            y: nh.y,
+            text: snake.comboCount > 1 ? `+${pts} ×${snake.comboCount}` : `+${pts}`,
+            color: snake.comboCount >= 3 ? '#FDE047' : '#FFFFFF',
+            life: 0,
+            maxLife: 22,
+          });
+        }
       }
     } else if (snake.growPending > 0) {
       snake.growPending -= 1;
@@ -728,7 +1131,8 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       world.rows,
       world.snakes,
       world.foods,
-      world.obstacles
+      world.obstacles,
+      world.portals
     );
     if (pos) {
       foodsPush(world.foods, pos, world.tick, i);
@@ -743,7 +1147,8 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       world.rows,
       world.snakes,
       world.foods,
-      world.obstacles
+      world.obstacles,
+      world.portals
     );
     if (pos) {
       world.foods.push({
@@ -753,6 +1158,32 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
         spawnTick: world.tick,
         expiresAtTick: world.tick + (settings.mode === 'MEGA' ? 120 : 55),
       });
+    }
+  }
+
+  // Spawn Ultra Power-Ups if enabled
+  if (settings.powerUpsEnabled) {
+    const maxPowerUps = settings.mode === 'MEGA' ? 3 : 1;
+    const activePowerUps = world.foods.filter((f) => isPowerUpKind(f.kind)).length;
+    if (activePowerUps < maxPowerUps && world.tick > 35 && world.tick % 72 === 0) {
+      const pos = findFreeCell(
+        world.cols,
+        world.rows,
+        world.snakes,
+        world.foods,
+        world.obstacles,
+        world.portals
+      );
+      if (pos) {
+        const kind = POWER_UP_KINDS[Math.floor(Math.random() * POWER_UP_KINDS.length)];
+        world.foods.push({
+          id: `pw-${world.tick}-${kind}`,
+          position: pos,
+          kind,
+          spawnTick: world.tick,
+          expiresAtTick: world.tick + (settings.mode === 'MEGA' ? 130 : 80),
+        });
+      }
     }
   }
 
@@ -790,7 +1221,6 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       };
     }
   } else {
-    // MEGA mode: ends when 1 or 0 snakes survive (if started with >=2 snakes)
     const remaining = world.snakes.filter((s) => s.alive);
     if (world.snakes.length >= 2 && remaining.length <= 1) {
       events.roundEnded = true;
@@ -860,15 +1290,16 @@ export function pickBotDirection(
 
   const head = bot.body[0];
   const occupied = new Set<string>();
-  for (const obs of world.obstacles) occupied.add(`${obs.x},${obs.y}`);
-  for (const s of world.snakes) {
-    if (!s.alive) continue;
-    for (let i = 0; i < s.body.length - 1; i++) {
-      occupied.add(`${s.body[i].x},${s.body[i].y}`);
+  if (bot.powerUps.ghostTicks <= 0) {
+    for (const obs of world.obstacles) occupied.add(`${obs.x},${obs.y}`);
+    for (const s of world.snakes) {
+      if (!s.alive) continue;
+      for (let i = 0; i < s.body.length - 1; i++) {
+        occupied.add(`${s.body[i].x},${s.body[i].y}`);
+      }
     }
   }
 
-  // Find nearest high-value or regular food
   let targetFood: Point | null = null;
   let bestScore = Infinity;
   for (const f of world.foods) {
@@ -879,7 +1310,14 @@ export function pickBotDirection(
       dy = Math.min(dy, world.rows - dy);
     }
     const dist = dx + dy;
-    const weight = f.kind === 'GOLDEN' ? dist * 0.55 : f.kind === 'LOOT' ? dist * 0.7 : dist;
+    const weight =
+      f.kind === 'GOLDEN'
+        ? dist * 0.55
+        : isPowerUpKind(f.kind)
+        ? dist * 0.62
+        : f.kind === 'LOOT'
+        ? dist * 0.7
+        : dist;
     if (weight < bestScore) {
       bestScore = weight;
       targetFood = f.position;
@@ -903,7 +1341,6 @@ export function pickBotDirection(
 
   if (validDirs.length === 0) return null;
 
-  // Score each safe move by lookahead space + food proximity
   let chosen = validDirs[0];
   let bestUtility = -Infinity;
 
@@ -916,7 +1353,6 @@ export function pickBotDirection(
       ny = (ny + world.rows) % world.rows;
     }
 
-    // Count open neighbor cells (avoid dead ends)
     let openNeighbors = 0;
     for (const nd of ALL_DIRS) {
       const dd = DIR_DELTA[nd];
@@ -963,6 +1399,10 @@ function foodsPush(foods: FoodItem[], pos: Point, tick: number, idx: number) {
 }
 
 export function stepVisualEffects(world: EngineWorld): void {
+  if (world.screenShake > 0) {
+    world.screenShake = Math.max(0, world.screenShake * 0.8 - 0.25);
+  }
+
   const nextParticles: Particle[] = [];
   for (const p of world.particles) {
     p.x += p.vx;

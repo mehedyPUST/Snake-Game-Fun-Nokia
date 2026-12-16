@@ -62,11 +62,12 @@ class ModernSoundEngine {
   }
 
   public playTurn() {
-    this.playTone(260, 0.04, 'sine', 0.03, 0, 320);
+    this.playTone(260, 0.04, 'sine', 0.028, 0, 320);
   }
 
-  public playEat(isPlayerTwo = false) {
-    const base = isPlayerTwo ? 587.33 : 523.25;
+  public playEat(isPlayerTwo = false, combo = 1) {
+    const pitchBoost = 1 + Math.min(4, Math.max(0, combo - 1)) * 0.08;
+    const base = (isPlayerTwo ? 587.33 : 523.25) * pitchBoost;
     this.playTone(base, 0.09, 'triangle', 0.08, 0);
     this.playTone(base * 1.5, 0.12, 'sine', 0.07, 0.045);
   }
@@ -76,6 +77,23 @@ class ModernSoundEngine {
     this.playTone(783.99, 0.08, 'triangle', 0.08, 0.05);
     this.playTone(1046.5, 0.1, 'sine', 0.08, 0.1);
     this.playTone(1318.5, 0.18, 'sine', 0.07, 0.15);
+  }
+
+  public playPowerUp() {
+    this.playTone(440, 0.07, 'triangle', 0.07, 0);
+    this.playTone(659.25, 0.08, 'triangle', 0.07, 0.05);
+    this.playTone(880, 0.12, 'sine', 0.08, 0.1);
+    this.playTone(1174.66, 0.16, 'sine', 0.07, 0.16);
+  }
+
+  public playShieldBreak() {
+    this.playTone(740, 0.12, 'sawtooth', 0.06, 0, 260);
+    this.playTone(520, 0.16, 'triangle', 0.07, 0.05, 880);
+  }
+
+  public playPortalWarp() {
+    this.playTone(340, 0.14, 'sine', 0.07, 0, 920);
+    this.playTone(680, 0.14, 'triangle', 0.05, 0.04, 1240);
   }
 
   public playCountdownTick(finalGo = false) {

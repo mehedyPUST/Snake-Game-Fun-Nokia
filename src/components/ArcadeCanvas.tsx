@@ -3,9 +3,13 @@ import {
   Direction,
   DisplayTheme,
   EngineWorld,
+  FoodItem,
   GameSettings,
   GameState,
   Point,
+  PortalPair,
+  PowerUpKind,
+  SnakeCustomization,
   SnakeSkinId,
 } from '../types/game';
 
@@ -39,7 +43,7 @@ interface SwipeRipple {
   maxLife: number;
 }
 
-interface SnakeThemeColors {
+export interface SnakeThemeColors {
   dorsalTop: string;
   dorsalMid: string;
   dorsalBottom: string;
@@ -55,7 +59,7 @@ interface SnakeThemeColors {
   minimapColor: string;
 }
 
-interface DisplayPalette {
+export interface DisplayPalette {
   bgCenter: string;
   bgEdge: string;
   gridLine: string;
@@ -72,7 +76,7 @@ interface DisplayPalette {
   popupBg: string;
 }
 
-const SNAKE_SKINS: Record<SnakeSkinId, SnakeThemeColors> = {
+export const SNAKE_SKINS: Record<SnakeSkinId, SnakeThemeColors> = {
   LIME: {
     dorsalTop: '#9BE824',
     dorsalMid: '#5BB805',
@@ -193,9 +197,39 @@ const SNAKE_SKINS: Record<SnakeSkinId, SnakeThemeColors> = {
     rippleRgb: '168, 162, 158',
     minimapColor: '#D6D3D1',
   },
+  OBSIDIAN_FLAME: {
+    dorsalTop: '#FB923C',
+    dorsalMid: '#27272A',
+    dorsalBottom: '#09090B',
+    bellyLight: '#FED7AA',
+    bellyDark: '#F97316',
+    bellyStripe: 'rgba(194, 65, 12, 0.55)',
+    spotColor: 'rgba(249, 115, 22, 0.85)',
+    snoutLight: '#FDBA74',
+    snoutMid: '#3F3F46',
+    irisOuter: '#9A3412',
+    irisInner: '#FBBF24',
+    rippleRgb: '249, 115, 22',
+    minimapColor: '#F97316',
+  },
+  FROST_PEARL: {
+    dorsalTop: '#F8FAFC',
+    dorsalMid: '#94A3B8',
+    dorsalBottom: '#334155',
+    bellyLight: '#E0F2FE',
+    bellyDark: '#7DD3FC',
+    bellyStripe: 'rgba(14, 116, 144, 0.45)',
+    spotColor: 'rgba(56, 189, 248, 0.72)',
+    snoutLight: '#FFFFFF',
+    snoutMid: '#CBD5E1',
+    irisOuter: '#0369A1',
+    irisInner: '#38BDF8',
+    rippleRgb: '186, 230, 253',
+    minimapColor: '#E2E8F0',
+  },
 };
 
-const PALETTES: Record<DisplayTheme, DisplayPalette> = {
+export const PALETTES: Record<DisplayTheme, DisplayPalette> = {
   NOKIA_CLASSIC: {
     bgCenter: '#E2F0B6',
     bgEdge: '#BED878',
@@ -243,6 +277,22 @@ const PALETTES: Record<DisplayTheme, DisplayPalette> = {
     obstacleRim: 'rgba(226, 232, 240, 0.22)',
     obstacleCenter: 'rgba(15, 23, 42, 0.55)',
     popupBg: 'rgba(8, 10, 15, 0.78)',
+  },
+  CYBER_GRID: {
+    bgCenter: '#0D2129',
+    bgEdge: '#050C12',
+    gridLine: 'rgba(45, 212, 191, 0.085)',
+    lcdDot: 'rgba(45, 212, 191, 0.03)',
+    solidBorder: 'rgba(45, 212, 191, 0.45)',
+    wrapBorder: 'rgba(245, 158, 11, 0.45)',
+    shadowColor: 'rgba(0, 0, 0, 0.5)',
+    p1: SNAKE_SKINS.LIME,
+    p2: SNAKE_SKINS.AZURE,
+    obstacleTop: '#0F766E',
+    obstacleBottom: '#134E4A',
+    obstacleRim: 'rgba(94, 234, 212, 0.35)',
+    obstacleCenter: 'rgba(4, 47, 46, 0.75)',
+    popupBg: 'rgba(5, 15, 22, 0.85)',
   },
 };
 
@@ -344,7 +394,12 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
 
       animTickRef.current += 1;
       const animTick = animTickRef.current;
-      const t = curState === 'PLAYING' ? Math.max(0, Math.min(1, tickProgressRef.current)) : 1;
+
+      // Freeze exact sub-tick interpolation when paused so the snake doesn't jump
+      const t =
+        curState === 'PLAYING' || curState === 'PAUSED'
+          ? Math.max(0, Math.min(1, tickProgressRef.current))
+          : 1;
 
       let offsetX = (viewW - gridW) / 2;
       let offsetY = (viewH - gridH) / 2;
@@ -398,6 +453,11 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         offsetX = -cameraRef.current.x;
         offsetY = -cameraRef.current.y;
       }
+
+      // Subtle screen shake on crash or shield deflection
+      const shakeMag = world.screenShake || 0;
+      const shakeX = shakeMag > 0.2 ? (Math.random() - 0.5) * shakeMag : 0;
+      const shakeY = shakeMag > 0.2 ? (Math.random() - 0.5) * shakeMag : 0;
 
       const minVisCol = Math.max(0, Math.floor(-offsetX / cell) - 2);
       const maxVisCol = Math.min(world.cols, Math.ceil((viewW - offsetX) / cell) + 2);
@@ -454,7 +514,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       }
 
       ctx.save();
-      ctx.translate(offsetX, offsetY);
+      ctx.translate(offsetX + shakeX, offsetY + shakeY);
 
       // 2. Arena micro-grid (culled to visible viewport)
       ctx.strokeStyle = palette.gridLine;
@@ -511,7 +571,15 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         ctx.restore();
       }
 
-      // 4. Obstacles (culled)
+      // 4. Dimensional Portals
+      if (world.portals && world.portals.length > 0) {
+        for (const portal of world.portals) {
+          drawPortalNode(ctx, portal.a, portal.color, cell, animTick);
+          drawPortalNode(ctx, portal.b, portal.color, cell, animTick);
+        }
+      }
+
+      // 5. Obstacles (culled)
       for (const obs of world.obstacles) {
         if (
           obs.x >= minVisCol &&
@@ -523,7 +591,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         }
       }
 
-      // 5. Realistic food (culled)
+      // 6. Food & Ultra Power-Up Orbs (culled)
       for (const food of world.foods) {
         if (
           food.position.x < minVisCol ||
@@ -533,20 +601,51 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         ) {
           continue;
         }
+        const remainingRatio =
+          food.expiresAtTick !== undefined
+            ? Math.max(
+                0,
+                (food.expiresAtTick - world.tick) /
+                  Math.max(1, food.expiresAtTick - food.spawnTick)
+              )
+            : 1;
+
         if (food.kind === 'APPLE') {
           drawRealisticApple(ctx, food.position, cell, animTick, palette.shadowColor);
         } else if (food.kind === 'LOOT') {
           drawLootOrb(ctx, food.position, cell, animTick);
-        } else {
-          const remainingRatio =
-            food.expiresAtTick !== undefined
-              ? Math.max(
-                  0,
-                  (food.expiresAtTick - world.tick) /
-                    Math.max(1, food.expiresAtTick - food.spawnTick)
-                )
-              : 1;
+        } else if (food.kind === 'GOLDEN') {
           drawGoldenNectar(ctx, food.position, cell, animTick, remainingRatio);
+        } else {
+          drawPowerUpOrb(ctx, food, cell, animTick, remainingRatio);
+        }
+      }
+
+      // Emit custom snake trail particles gently during active play
+      if (curState === 'PLAYING' && animTick % 3 === 0) {
+        for (const snake of world.snakes) {
+          if (!snake.alive || snake.body.length === 0) continue;
+          const trail = snake.customization?.trail ?? 'NONE';
+          if (trail === 'NONE') continue;
+          const tail = snake.body[snake.body.length - 1];
+          const trailColors: Record<Exclude<SnakeCustomization['trail'], 'NONE'>, string> = {
+            SPARKLE: '#FDE047',
+            EMBER: '#FB923C',
+            FROST: '#BAE6FD',
+            PLASMA: '#C084FC',
+          };
+          if (world.particles.length < 180) {
+            world.particles.push({
+              x: tail.x + 0.5 + (Math.random() - 0.5) * 0.25,
+              y: tail.y + 0.5 + (Math.random() - 0.5) * 0.25,
+              vx: (Math.random() - 0.5) * 0.03,
+              vy: (Math.random() - 0.5) * 0.03,
+              life: 1,
+              maxLife: 16,
+              color: trailColors[trail],
+              size: trail === 'SPARKLE' ? 2.4 : 3,
+            });
+          }
         }
       }
 
@@ -561,7 +660,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         sortedIds.forEach((s, idx) => rankBySnakeId.set(s.id, idx + 1));
       }
 
-      // 6. Illustrated 3D Cartoon Spotted Snakes
+      // 7. Illustrated 3D Articulated Custom Snakes
       const nearestFoodPos = world.foods[0]?.position ?? null;
       for (const snake of world.snakes) {
         if (isMegaCamera) {
@@ -597,7 +696,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         );
       }
 
-      // 7. Particles
+      // 8. Particles
       for (const p of world.particles) {
         const alpha = Math.max(0, 1 - p.life / p.maxLife);
         ctx.globalAlpha = alpha;
@@ -608,7 +707,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       }
       ctx.globalAlpha = 1;
 
-      // 8. Floating score popups
+      // 9. Floating score & power-up popups
       if (world.popups.length > 0) {
         ctx.font = `700 ${Math.round(Math.max(12, cell * 0.44))}px "JetBrains Mono", monospace`;
         ctx.textAlign = 'center';
@@ -625,7 +724,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
 
       ctx.restore();
 
-      // 9. Tactical Radar Minimap + Top 3 Live Podium Tracker for Mega Royale
+      // 10. Tactical Radar Minimap + Top 3 Live Podium Tracker for Mega Royale
       if (isMegaCamera && curState !== 'TITLE_MENU') {
         drawMegaMinimap(
           ctx,
@@ -642,7 +741,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         }
       }
 
-      // 10. Active sliding-anchor virtual joystick indicator & swipe ripples
+      // 11. Active sliding-anchor virtual joystick indicator & swipe ripples
       for (const joy of joysticksRef.current.values()) {
         drawVirtualJoystick(ctx, joy, palette);
       }
@@ -666,6 +765,8 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         curState === 'COUNTDOWN' ||
         world.particles.length > 0 ||
         world.popups.length > 0 ||
+        world.screenShake > 0.2 ||
+        (world.portals && world.portals.length > 0) ||
         swipeRipplesRef.current.length > 0 ||
         joysticksRef.current.size > 0
       ) {
@@ -780,6 +881,121 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
     </div>
   );
 };
+
+function drawPortalNode(
+  ctx: CanvasRenderingContext2D,
+  pos: Point,
+  color: string,
+  cell: number,
+  animTick: number
+) {
+  const cx = pos.x * cell + cell * 0.5;
+  const cy = pos.y * cell + cell * 0.5;
+  const r = cell * 0.42;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(animTick * 0.06);
+
+  ctx.fillStyle = color === '#38BDF8' ? 'rgba(56, 189, 248, 0.18)' : 'rgba(245, 158, 11, 0.18)';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(2, cell * 0.08);
+  ctx.setLineDash([r * 0.65, r * 0.35]);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.rotate(-animTick * 0.11);
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = Math.max(1.2, cell * 0.05);
+  ctx.setLineDash([r * 0.4, r * 0.4]);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.52, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawPowerUpOrb(
+  ctx: CanvasRenderingContext2D,
+  food: FoodItem,
+  cell: number,
+  animTick: number,
+  remainingRatio: number
+) {
+  const kind = food.kind as PowerUpKind;
+  const cx = food.position.x * cell + cell * 0.5;
+  const cy = food.position.y * cell + cell * 0.5 + Math.sin(animTick * 0.11) * (cell * 0.04);
+  const r = cell * 0.35;
+
+  const meta: Record<PowerUpKind, { glow: string; fill: string; ring: string; label: string }> = {
+    SHIELD: {
+      glow: 'rgba(56, 189, 248, 0.28)',
+      fill: '#0284C7',
+      ring: '#38BDF8',
+      label: 'S',
+    },
+    MAGNET: {
+      glow: 'rgba(168, 85, 247, 0.28)',
+      fill: '#7E22CE',
+      ring: '#C084FC',
+      label: 'M',
+    },
+    FRENZY: {
+      glow: 'rgba(245, 158, 11, 0.28)',
+      fill: '#D97706',
+      ring: '#FBBF24',
+      label: '2×',
+    },
+    GHOST: {
+      glow: 'rgba(226, 232, 240, 0.28)',
+      fill: '#475569',
+      ring: '#F8FAFC',
+      label: 'G',
+    },
+  };
+
+  const m = meta[kind];
+  const pulse = 1.35 + Math.sin(animTick * 0.14) * 0.14;
+
+  ctx.save();
+  ctx.fillStyle = m.glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = Math.max(1.5, cell * 0.06);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + cell * 0.1, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = m.ring;
+  ctx.lineWidth = Math.max(1.8, cell * 0.07);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + cell * 0.1, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remainingRatio);
+  ctx.stroke();
+
+  ctx.fillStyle = m.fill;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 ${Math.round(Math.max(9, cell * 0.32))}px "JetBrains Mono", monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(m.label, cx, cy + 0.5);
+  ctx.restore();
+}
 
 function drawMegaMinimap(
   ctx: CanvasRenderingContext2D,
@@ -1163,7 +1379,7 @@ function drawGoldenNectar(
   ctx.fill();
 }
 
-function drawCartoonSnake(
+export function drawCartoonSnake(
   ctx: CanvasRenderingContext2D,
   snake: EngineWorld['snakes'][number],
   cell: number,
@@ -1181,11 +1397,15 @@ function drawCartoonSnake(
   const len = snake.body.length;
   if (len === 0) return;
 
-  const skinColors = snake.skin
-    ? SNAKE_SKINS[snake.skin]
-    : snake.id === 1
-    ? palette.p1
-    : palette.p2;
+  const custom: SnakeCustomization = snake.customization ?? {
+    skin: snake.skin || (snake.id === 1 ? 'LIME' : 'AZURE'),
+    pattern: 'SPOTTED',
+    headStyle: 'CLASSIC',
+    eyeStyle: 'FIERCE',
+    trail: 'NONE',
+  };
+
+  const skinColors = SNAKE_SKINS[custom.skin] ?? (snake.id === 1 ? palette.p1 : palette.p2);
 
   const colors: SnakeThemeColors = snake.alive
     ? skinColors
@@ -1204,6 +1424,11 @@ function drawCartoonSnake(
         rippleRgb: '100, 116, 139',
         minimapColor: '#64748B',
       };
+
+  const isGhost = Boolean(snake.alive && snake.powerUps?.ghostTicks > 0);
+  const isFrenzy = Boolean(snake.alive && snake.powerUps?.frenzyTicks > 0);
+  const hasShield = Boolean(snake.alive && snake.powerUps?.shield);
+  const hasMagnet = Boolean(snake.alive && snake.powerUps?.magnetTicks > 0);
 
   const spine: { x: number; y: number; jump: boolean }[] = [];
   for (let i = 0; i < len; i++) {
@@ -1317,37 +1542,40 @@ function drawCartoonSnake(
     return base + pulseBoost;
   };
 
-  // Pass 1: Soft ambient ground shadow
-  ctx.fillStyle = palette.shadowColor;
+  ctx.save();
+  if (isGhost) {
+    ctx.globalAlpha = 0.52;
+  }
+
+  // Pass 1: Soft ambient ground shadow (or Frenzy gold halo)
+  ctx.fillStyle = isFrenzy ? 'rgba(245, 158, 11, 0.34)' : palette.shadowColor;
   ctx.beginPath();
   for (let i = samples.length - 1; i >= 0; i--) {
     const s = samples[i];
     const r = radiusAt(s.segIndex, s.tNorm);
-    const sx = s.x + cell * 0.07;
-    const sy = s.y + cell * 0.14;
-    ctx.moveTo(sx + r * 1.04, sy);
-    ctx.arc(sx, sy, r * 1.04, 0, Math.PI * 2);
+    const sx = isFrenzy ? s.x : s.x + cell * 0.07;
+    const sy = isFrenzy ? s.y : s.y + cell * 0.14;
+    const rad = isFrenzy ? r * 1.24 : r * 1.04;
+    ctx.moveTo(sx + rad, sy);
+    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
   }
   ctx.fill();
 
-  // Pass 2: High-speed layered 3D tubular body + belly + spots (zero gradient GC!)
+  // Pass 2: Layered 3D tubular body + custom scale patterns
   for (let i = samples.length - 1; i >= 2; i--) {
     const s = samples[i];
     const r = radiusAt(s.segIndex, s.tNorm);
 
-    // Outer dark contour
     ctx.fillStyle = colors.dorsalBottom;
     ctx.beginPath();
     ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // Mid body lit volume
     ctx.fillStyle = colors.dorsalMid;
     ctx.beginPath();
     ctx.arc(s.x - r * 0.08, s.y - r * 0.1, r * 0.86, 0, Math.PI * 2);
     ctx.fill();
 
-    // Top dorsal specular highlight
     ctx.fillStyle = colors.dorsalTop;
     ctx.beginPath();
     ctx.arc(s.x - r * 0.24, s.y - r * 0.3, r * 0.44, 0, Math.PI * 2);
@@ -1375,20 +1603,59 @@ function drawCartoonSnake(
       }
     }
 
-    if (i % 3 === 1 && s.tNorm > 0.06 && s.tNorm < 0.9) {
-      const side = (Math.floor(i / 3) % 2 === 0 ? 1 : -1) * 0.32;
-      const spotSize = r * (0.22 + ((i * 7) % 3) * 0.05);
-      const sx = s.x - Math.sin(s.angle) * (r * side);
-      const sy = s.y + Math.cos(s.angle) * (r * side) - r * 0.18;
-
-      ctx.fillStyle = colors.spotColor;
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, spotSize * 1.2, spotSize * 0.85, s.angle, 0, Math.PI * 2);
-      ctx.fill();
+    // Custom Scale Patterns
+    if (snake.alive && s.tNorm > 0.05 && s.tNorm < 0.92) {
+      if (custom.pattern === 'SPOTTED' && i % 3 === 1) {
+        const side = (Math.floor(i / 3) % 2 === 0 ? 1 : -1) * 0.32;
+        const spotSize = r * (0.22 + ((i * 7) % 3) * 0.05);
+        const sx = s.x - Math.sin(s.angle) * (r * side);
+        const sy = s.y + Math.cos(s.angle) * (r * side) - r * 0.18;
+        ctx.fillStyle = colors.spotColor;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, spotSize * 1.2, spotSize * 0.85, s.angle, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (custom.pattern === 'STRIPED' && i % 4 === 0) {
+        ctx.strokeStyle = colors.spotColor;
+        ctx.lineWidth = Math.max(1.5, r * 0.28);
+        ctx.lineCap = 'round';
+        const nx = -Math.sin(s.angle);
+        const ny = Math.cos(s.angle);
+        ctx.beginPath();
+        ctx.moveTo(s.x - nx * r * 0.55, s.y - ny * r * 0.55);
+        ctx.lineTo(s.x + nx * r * 0.55, s.y + ny * r * 0.55);
+        ctx.stroke();
+      } else if (custom.pattern === 'DIAMOND' && i % 4 === 2) {
+        ctx.save();
+        ctx.translate(s.x, s.y - r * 0.12);
+        ctx.rotate(s.angle);
+        ctx.fillStyle = colors.spotColor;
+        const d = r * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(d, 0);
+        ctx.lineTo(0, -d * 0.72);
+        ctx.lineTo(-d, 0);
+        ctx.lineTo(0, d * 0.72);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else if (custom.pattern === 'NEON_SPINE') {
+        ctx.fillStyle = colors.bellyLight;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y - r * 0.12, r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (custom.pattern === 'CAMO' && i % 2 === 0) {
+        const offsetAngle = s.angle + (i % 4 === 0 ? 0.6 : -0.6);
+        const sx = s.x + Math.cos(offsetAngle) * r * 0.3;
+        const sy = s.y + Math.sin(offsetAngle) * r * 0.3;
+        ctx.fillStyle = i % 6 === 0 ? colors.bellyDark : colors.spotColor;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, r * 0.34, r * 0.22, offsetAngle, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
-  // Pass 3: 3D Cartoon Head
+  // Pass 3: 3D Head with Custom Head Style, Eye Style, & Flicking Tongue
   const head = slithered[0];
   let headAngle =
     snake.direction === 'RIGHT'
@@ -1414,6 +1681,27 @@ function drawCartoonSnake(
     lookAngle = Math.atan2(fy - head.y, fx - head.x);
   }
 
+  // Magnet ring around head
+  if (hasMagnet) {
+    const magR = cell * (0.85 + Math.sin(animTick * 0.2) * 0.15);
+    ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)';
+    ctx.lineWidth = Math.max(1.5, cell * 0.06);
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, magR, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Shield bubble around head
+  if (hasShield) {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+    ctx.lineWidth = Math.max(1.8, cell * 0.07);
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, cell * 0.78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
   drawCartoonHead(
     ctx,
     head.x,
@@ -1423,8 +1711,12 @@ function drawCartoonSnake(
     lookAngle,
     colors,
     palette.shadowColor,
-    snake.alive
+    snake.alive,
+    animTick,
+    custom
   );
+
+  ctx.restore();
 
   if (showLabel) {
     ctx.save();
@@ -1433,7 +1725,7 @@ function drawCartoonSnake(
     const tag = customTag ?? (snake.id === 1 ? 'P1' : 'P2');
     const textWidth = ctx.measureText(tag).width;
     const boxW = Math.max(28, textWidth + 12);
-    const ty = head.y - cell * 0.92;
+    const ty = head.y - cell * 0.96;
     ctx.fillStyle = isLocalPlayer ? 'rgba(245, 158, 11, 0.94)' : 'rgba(10, 14, 22, 0.86)';
     roundRectPath(ctx, head.x - boxW / 2, ty - 11, boxW, 16, 4);
     ctx.fill();
@@ -1458,7 +1750,9 @@ function drawCartoonHead(
   lookAngle: number,
   colors: SnakeThemeColors,
   shadowColor: string,
-  alive: boolean
+  alive: boolean,
+  animTick: number,
+  custom: SnakeCustomization
 ) {
   const r = cell * 0.54;
 
@@ -1466,10 +1760,44 @@ function drawCartoonHead(
   ctx.translate(hx, hy);
   ctx.rotate(angle);
 
+  // Periodic flicking forked tongue when alive
+  if (alive) {
+    const cycle = animTick % 88;
+    if (cycle < 18) {
+      const ext = Math.sin((cycle / 18) * Math.PI) * (r * 0.68);
+      ctx.strokeStyle = '#FB7185';
+      ctx.lineWidth = Math.max(1.3, cell * 0.045);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(r * 1.05, 0);
+      ctx.lineTo(r * 1.05 + ext, 0);
+      ctx.lineTo(r * 1.05 + ext + r * 0.18, -r * 0.16);
+      ctx.moveTo(r * 1.05 + ext, 0);
+      ctx.lineTo(r * 1.05 + ext + r * 0.18, r * 0.16);
+      ctx.stroke();
+    }
+  }
+
   ctx.fillStyle = shadowColor;
   ctx.beginPath();
   ctx.ellipse(cell * 0.06, cell * 0.14, r * 1.15, r * 0.94, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  // Viper Horns (behind head outline)
+  if (custom.headStyle === 'VIPER_HORNS') {
+    ctx.fillStyle = colors.bellyDark;
+    ctx.strokeStyle = colors.dorsalBottom;
+    ctx.lineWidth = Math.max(1.2, cell * 0.04);
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.25, side * r * 0.65);
+      ctx.lineTo(-r * 0.98, side * r * 1.08);
+      ctx.lineTo(-r * 0.62, side * r * 0.45);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
 
   ctx.fillStyle = colors.dorsalMid;
   ctx.beginPath();
@@ -1525,60 +1853,113 @@ function drawCartoonHead(
   ctx.ellipse(r * 0.88, r * 0.17, r * 0.065, r * 0.045, -0.25, 0, Math.PI * 2);
   ctx.fill();
 
+  // Eyes by custom EyeStyle
   const eyePositions = [
     { ex: r * 0.08, ey: -r * 0.4 },
     { ex: r * 0.08, ey: r * 0.4 },
   ];
-  const eyeRx = r * 0.34;
-  const eyeRy = r * 0.28;
+  const eyeScale = custom.eyeStyle === 'CUTE' ? 1.18 : 1;
+  const eyeRx = r * 0.34 * eyeScale;
+  const eyeRy = r * 0.28 * eyeScale;
 
   const relLook = lookAngle - angle;
   const pupilShiftX = Math.cos(relLook) * (eyeRx * 0.24);
   const pupilShiftY = Math.sin(relLook) * (eyeRy * 0.24);
 
-  for (const { ex, ey } of eyePositions) {
-    ctx.fillStyle = colors.dorsalBottom;
-    ctx.beginPath();
-    ctx.ellipse(ex, ey, eyeRx * 1.15, eyeRy * 1.18, 0, 0, Math.PI * 2);
+  if (custom.headStyle === 'MECHA_VISOR' && alive) {
+    ctx.fillStyle = '#0F172A';
+    roundRectPath(ctx, -r * 0.16, -r * 0.68, r * 0.5, r * 1.36, r * 0.2);
     ctx.fill();
-
-    if (alive) {
-      ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = '#38BDF8';
+    roundRectPath(ctx, -r * 0.05, -r * 0.56, r * 0.28, r * 1.12, r * 0.12);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.fillRect(r * 0.02, -r * 0.48, r * 0.08, r * 0.42);
+  } else {
+    for (const { ex, ey } of eyePositions) {
+      ctx.fillStyle = colors.dorsalBottom;
       ctx.beginPath();
-      ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
+      ctx.ellipse(ex, ey, eyeRx * 1.15, eyeRy * 1.18, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      const ix = ex + pupilShiftX;
-      const iy = ey + pupilShiftY;
-      ctx.fillStyle = colors.irisInner;
-      ctx.beginPath();
-      ctx.arc(ix, iy, eyeRy * 0.64, 0, Math.PI * 2);
-      ctx.fill();
+      if (alive) {
+        if (custom.eyeStyle === 'CYBER') {
+          ctx.fillStyle = '#090D16';
+          ctx.beginPath();
+          ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
+          ctx.fill();
 
-      ctx.fillStyle = '#090D16';
-      ctx.beginPath();
-      ctx.arc(ix, iy, eyeRy * 0.36, 0, Math.PI * 2);
-      ctx.fill();
+          ctx.fillStyle = '#38BDF8';
+          ctx.beginPath();
+          ctx.arc(ex + pupilShiftX, ey + pupilShiftY, eyeRy * 0.55, 0, Math.PI * 2);
+          ctx.fill();
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(ix - eyeRy * 0.18, iy - eyeRy * 0.2, Math.max(1, cell * 0.036), 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.fillStyle = '#F1F5F9';
-      ctx.beginPath();
-      ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
-      ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(ex + pupilShiftX, ey + pupilShiftY, eyeRy * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
+          ctx.fill();
 
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = Math.max(1.5, cell * 0.055);
-      ctx.beginPath();
-      ctx.moveTo(ex - eyeRx * 0.45, ey - eyeRy * 0.45);
-      ctx.lineTo(ex + eyeRx * 0.45, ey + eyeRy * 0.45);
-      ctx.moveTo(ex + eyeRx * 0.45, ey - eyeRy * 0.45);
-      ctx.lineTo(ex - eyeRx * 0.45, ey + eyeRy * 0.45);
-      ctx.stroke();
+          const ix = ex + pupilShiftX;
+          const iy = ey + pupilShiftY;
+          ctx.fillStyle = colors.irisInner;
+          ctx.beginPath();
+          ctx.arc(ix, iy, eyeRy * 0.64, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#090D16';
+          ctx.beginPath();
+          if (custom.eyeStyle === 'SLIT') {
+            ctx.ellipse(ix, iy, eyeRy * 0.22, eyeRy * 0.56, 0, 0, Math.PI * 2);
+          } else {
+            ctx.arc(ix, iy, eyeRy * (custom.eyeStyle === 'CUTE' ? 0.45 : 0.36), 0, Math.PI * 2);
+          }
+          ctx.fill();
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(ix - eyeRy * 0.18, iy - eyeRy * 0.2, Math.max(1, cell * 0.036), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = '#F1F5F9';
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, eyeRx, eyeRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = Math.max(1.5, cell * 0.055);
+        ctx.beginPath();
+        ctx.moveTo(ex - eyeRx * 0.45, ey - eyeRy * 0.45);
+        ctx.lineTo(ex + eyeRx * 0.45, ey + eyeRy * 0.45);
+        ctx.moveTo(ex + eyeRx * 0.45, ey - eyeRy * 0.45);
+        ctx.lineTo(ex - eyeRx * 0.45, ey + eyeRy * 0.45);
+        ctx.stroke();
+      }
     }
+  }
+
+  // Royal Crown crest
+  if (custom.headStyle === 'CROWNED') {
+    ctx.save();
+    ctx.translate(-r * 0.36, 0);
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = '#92400E';
+    ctx.lineWidth = Math.max(1, cell * 0.035);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.18, -r * 0.36);
+    ctx.lineTo(-r * 0.46, -r * 0.24);
+    ctx.lineTo(-r * 0.32, 0);
+    ctx.lineTo(-r * 0.46, r * 0.24);
+    ctx.lineTo(-r * 0.18, r * 0.36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   ctx.restore();
@@ -1592,15 +1973,16 @@ function roundRectPath(
   h: number,
   r: number
 ) {
+  const safeR = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.moveTo(x + safeR, y);
+  ctx.lineTo(x + w - safeR, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + safeR);
+  ctx.lineTo(x + w, y + h - safeR);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - safeR, y + h);
+  ctx.lineTo(x + safeR, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - safeR);
+  ctx.lineTo(x, y + safeR);
+  ctx.quadraticCurveTo(x, y, x + safeR, y);
   ctx.closePath();
 }

@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Award,
   Bluetooth,
   Check,
@@ -9,11 +12,14 @@ import {
   Gamepad2,
   LogOut,
   Medal,
+  Palette,
   Play,
   Plus,
   Radio,
   RefreshCw,
   RotateCcw,
+  Shuffle,
+  Sparkles,
   Trophy,
   User,
   Users,
@@ -21,6 +27,8 @@ import {
 import {
   ArenaMap,
   BluetoothDeviceInfo,
+  ControlScheme,
+  Direction,
   DisplayTheme,
   DuelStats,
   GameMode,
@@ -36,12 +44,18 @@ import {
   RoomConfig,
   RoomLobbyState,
   RoundOutcome,
+  SnakeCustomization,
+  SnakeEyeStyle,
+  SnakeHeadStyle,
+  SnakePatternId,
   SnakeSkinId,
+  SnakeTrailId,
   SpeedPreset,
   WallMode,
 } from '../types/game';
 import { SNAKE_SKIN_ORDER } from '../engine/snakeEngine';
 import { PWAInstallButton } from './PWAInstallButton';
+import { SnakePreviewCanvas } from './SnakePreviewCanvas';
 import heroArenaImg from '../assets/images/ultra_viper_arena_1797426749040.jpg';
 
 const HERO_IMAGE_URL = heroArenaImg;
@@ -58,11 +72,47 @@ const SKIN_SWATCH: Record<SnakeSkinId, { bg: string; label: string }> = {
   CORAL: { bg: 'bg-[#F97316]', label: 'Coral' },
   TEAL: { bg: 'bg-[#14B8A6]', label: 'Teal' },
   BRONZE: { bg: 'bg-[#A8A29E]', label: 'Steel' },
+  OBSIDIAN_FLAME: { bg: 'bg-gradient-to-br from-zinc-800 to-orange-500', label: 'Ember' },
+  FROST_PEARL: { bg: 'bg-gradient-to-br from-white to-sky-300', label: 'Frost' },
 };
+
+const PATTERN_OPTIONS: { id: SnakePatternId; label: string }[] = [
+  { id: 'SPOTTED', label: 'Spotted' },
+  { id: 'STRIPED', label: 'Striped' },
+  { id: 'DIAMOND', label: 'Diamond' },
+  { id: 'NEON_SPINE', label: 'Spine' },
+  { id: 'CAMO', label: 'Camo' },
+  { id: 'SOLID_GLOSS', label: 'Gloss' },
+];
+
+const HEAD_OPTIONS: { id: SnakeHeadStyle; label: string }[] = [
+  { id: 'CLASSIC', label: 'Classic' },
+  { id: 'VIPER_HORNS', label: 'Horns' },
+  { id: 'CROWNED', label: 'Crowned' },
+  { id: 'MECHA_VISOR', label: 'Visor' },
+];
+
+const EYE_OPTIONS: { id: SnakeEyeStyle; label: string }[] = [
+  { id: 'FIERCE', label: 'Fierce' },
+  { id: 'CUTE', label: 'Bright' },
+  { id: 'CYBER', label: 'Cyber' },
+  { id: 'SLIT', label: 'Reptile' },
+];
+
+const TRAIL_OPTIONS: { id: SnakeTrailId; label: string }[] = [
+  { id: 'NONE', label: 'None' },
+  { id: 'SPARKLE', label: 'Sparkle' },
+  { id: 'EMBER', label: 'Ember' },
+  { id: 'FROST', label: 'Frost' },
+  { id: 'PLASMA', label: 'Plasma' },
+];
+
+type TitleTab = 'PLAY' | 'STUDIO' | 'MULTIPLAYER';
 
 interface OverlaysProps {
   gameState: GameState;
   settings: GameSettings;
+  controlScheme: ControlScheme;
   countdownValue: number;
   roundOutcome: RoundOutcome;
   p1Score: number;
@@ -78,7 +128,7 @@ interface OverlaysProps {
   qualifiesHighScore: boolean;
   scoreSaved: boolean;
   playerName: string;
-  playerSkin: SnakeSkinId;
+  playerCustomization: SnakeCustomization;
   localPlayerId: string;
   bluetoothDevice: BluetoothDeviceInfo | null;
   bluetoothStatusMsg: string | null;
@@ -91,7 +141,9 @@ interface OverlaysProps {
   localEliminatedInMega: { rank: number; reason: string } | null;
   megaStandings: MegaStanding[];
   onChangePlayerName: (name: string) => void;
-  onChangePlayerSkin: (skin: SnakeSkinId) => void;
+  onChangePlayerCustomization: (patch: Partial<SnakeCustomization>) => void;
+  onChangeControlScheme: (scheme: ControlScheme) => void;
+  onDpadTurn: (player: 1 | 2, dir: Direction) => void;
   onPairBluetooth: () => void;
   onDisconnectBluetooth: () => void;
   onRefreshRooms: () => void;
@@ -113,9 +165,74 @@ interface OverlaysProps {
   onSaveInitials: (initials: string) => void;
 }
 
+const DPadCluster: React.FC<{
+  label?: string;
+  accentClass?: string;
+  onDirection: (dir: Direction) => void;
+}> = ({ label, accentClass = 'text-amber-300', onDirection }) => {
+  const btnCls =
+    'w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-[#0B0E16]/80 hover:bg-[#171E2E]/90 active:scale-95 active:bg-amber-400/25 border border-white/[0.14] text-white flex items-center justify-center shadow-lg backdrop-blur-sm touch-manipulation select-none transition-transform cursor-pointer';
+
+  return (
+    <div className="flex flex-col items-center gap-1 pointer-events-auto">
+      {label && (
+        <span className={`text-[11px] font-mono font-bold mb-0.5 ${accentClass}`}>{label}</span>
+      )}
+      <button
+        type="button"
+        aria-label="Turn Up"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onDirection('UP');
+        }}
+        className={btnCls}
+      >
+        <ArrowUp className="w-5 h-5" />
+      </button>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-label="Turn Left"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onDirection('LEFT');
+          }}
+          className={btnCls}
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+        <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-xl bg-black/25 border border-white/[0.06]" />
+        <button
+          type="button"
+          aria-label="Turn Right"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            onDirection('RIGHT');
+          }}
+          className={btnCls}
+        >
+          <ArrowRight className="w-5 h-5" />
+        </button>
+      </div>
+      <button
+        type="button"
+        aria-label="Turn Down"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onDirection('DOWN');
+        }}
+        className={btnCls}
+      >
+        <ArrowDown className="w-5 h-5" />
+      </button>
+    </div>
+  );
+};
+
 export const Overlays: React.FC<OverlaysProps> = ({
   gameState,
   settings,
+  controlScheme,
   countdownValue,
   roundOutcome,
   p1Score,
@@ -131,7 +248,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
   qualifiesHighScore,
   scoreSaved,
   playerName,
-  playerSkin,
+  playerCustomization,
   localPlayerId,
   bluetoothDevice,
   bluetoothStatusMsg,
@@ -144,7 +261,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
   localEliminatedInMega,
   megaStandings,
   onChangePlayerName,
-  onChangePlayerSkin,
+  onChangePlayerCustomization,
+  onChangeControlScheme,
+  onDpadTurn,
   onPairBluetooth,
   onDisconnectBluetooth,
   onRefreshRooms,
@@ -171,6 +290,15 @@ export const Overlays: React.FC<OverlaysProps> = ({
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [refreshingRooms, setRefreshingRooms] = useState(false);
   const [hasScannedRooms, setHasScannedRooms] = useState(false);
+  const [activeTab, setActiveTab] = useState<TitleTab>('PLAY');
+
+  useEffect(() => {
+    if (settings.mode === 'MEGA' && activeTab === 'PLAY') {
+      setActiveTab('MULTIPLAYER');
+    } else if (settings.mode !== 'MEGA' && activeTab === 'MULTIPLAYER') {
+      setActiveTab('PLAY');
+    }
+  }, [settings.mode]);
 
   const handleCopyInvite = (code: string) => {
     const url = `${window.location.origin}/?room=${code}`;
@@ -184,6 +312,21 @@ export const Overlays: React.FC<OverlaysProps> = ({
     setHasScannedRooms(true);
     onRefreshRooms();
     window.setTimeout(() => setRefreshingRooms(false), 500);
+  };
+
+  const handleRandomizeSnake = () => {
+    const randSkin = SNAKE_SKIN_ORDER[Math.floor(Math.random() * SNAKE_SKIN_ORDER.length)];
+    const randPattern = PATTERN_OPTIONS[Math.floor(Math.random() * PATTERN_OPTIONS.length)].id;
+    const randHead = HEAD_OPTIONS[Math.floor(Math.random() * HEAD_OPTIONS.length)].id;
+    const randEye = EYE_OPTIONS[Math.floor(Math.random() * EYE_OPTIONS.length)].id;
+    const randTrail = TRAIL_OPTIONS[Math.floor(Math.random() * TRAIL_OPTIONS.length)].id;
+    onChangePlayerCustomization({
+      skin: randSkin,
+      pattern: randPattern,
+      headStyle: randHead,
+      eyeStyle: randEye,
+      trail: randTrail,
+    });
   };
 
   if (showLeaderboard) {
@@ -279,18 +422,50 @@ export const Overlays: React.FC<OverlaysProps> = ({
     );
   }
 
-  if (gameState === 'PLAYING' && settings.mode === 'MEGA' && localEliminatedInMega) {
+  // Active Gameplay Overlays: D-Pad + Mega Spectate Notice
+  if (gameState === 'PLAYING') {
+    const showSpectate = settings.mode === 'MEGA' && localEliminatedInMega;
+    const showDpad = controlScheme === 'DPAD';
+    if (!showSpectate && !showDpad) return null;
+
     return (
-      <div className="absolute top-3 right-3 z-10 pointer-events-none max-w-[230px] sm:max-w-xs">
-        <div className="bg-[#0B0E16]/88 backdrop-blur-md border border-white/[0.14] rounded-xl px-3.5 py-2.5 text-right shadow-xl">
-          <div className="text-xs font-semibold text-rose-300">
-            Eliminated · {localEliminatedInMega.reason}
+      <>
+        {showSpectate && localEliminatedInMega && (
+          <div className="absolute top-3 right-3 z-10 pointer-events-none max-w-[230px] sm:max-w-xs">
+            <div className="bg-[#0B0E16]/88 backdrop-blur-md border border-white/[0.14] rounded-xl px-3.5 py-2.5 text-right shadow-xl">
+              <div className="text-xs font-semibold text-rose-300">
+                Eliminated · {localEliminatedInMega.reason}
+              </div>
+              <div className="text-[11px] text-slate-300 mt-0.5">
+                Spectating live contenders for the 1st / 2nd / 3rd Podium
+              </div>
+            </div>
           </div>
-          <div className="text-[11px] text-slate-300 mt-0.5">
-            Spectating live contenders for the 1st / 2nd / 3rd Podium
+        )}
+
+        {showDpad && (
+          <div className="absolute inset-x-4 bottom-4 z-10 pointer-events-none flex items-end justify-between">
+            {settings.mode === '2P' ? (
+              <>
+                <DPadCluster
+                  label="P1"
+                  accentClass="text-amber-300"
+                  onDirection={(d) => onDpadTurn(1, d)}
+                />
+                <DPadCluster
+                  label="P2"
+                  accentClass="text-sky-300"
+                  onDirection={(d) => onDpadTurn(2, d)}
+                />
+              </>
+            ) : (
+              <div className="ml-auto">
+                <DPadCluster onDirection={(d) => onDpadTurn(1, d)} />
+              </div>
+            )}
           </div>
-        </div>
-      </div>
+        )}
+      </>
     );
   }
 
@@ -304,7 +479,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
           {settings.mode === '2P'
             ? 'Swipe Left / Right Half or Use W A S D & Arrows'
             : settings.mode === 'MEGA'
-            ? 'Massive Arena · Survive & Outscore Rivals for 1st, 2nd, 3rd!'
+            ? 'Massive Arena · Survive & Outscore Rivals for 1st, 2nd, 3rd'
             : 'Swipe Anywhere or Use Arrow Keys / W A S D'}
         </p>
       </div>
@@ -326,7 +501,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
       <div className="absolute inset-0 bg-[#07090E]/82 backdrop-blur-md z-10 overflow-y-auto overscroll-contain">
         <div className="min-h-full w-full flex items-center justify-center p-3 sm:p-6">
           <div className="w-full max-w-4xl bg-[#0F1420]/96 border border-white/[0.11] rounded-2xl p-4 sm:p-6 shadow-[0_24px_80px_rgba(0,0,0,0.65)]">
-            {/* Header Row */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -373,7 +547,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
             )}
 
             <div className="mt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
-              {/* Left: Connected Players & Bluetooth Device */}
               <div className="lg:col-span-7 flex flex-col gap-4">
                 <div>
                   <div className="flex items-center justify-between mb-2">
@@ -427,7 +600,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   </div>
                 </div>
 
-                {/* Bluetooth & Wireless Controller Section */}
                 <div className="pt-3 border-t border-white/[0.08]">
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex items-start gap-2.5 min-w-0">
@@ -475,7 +647,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 </div>
               </div>
 
-              {/* Right: Host Arena Rules & Profile */}
               <div className="lg:col-span-5 flex flex-col gap-3.5 lg:border-l lg:border-white/[0.08] lg:pl-6">
                 <div>
                   <div className="text-xs font-medium text-slate-300 mb-1.5">Your Snake Color</div>
@@ -484,10 +655,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
                       <button
                         key={skin}
                         type="button"
-                        onClick={() => onChangePlayerSkin(skin)}
+                        onClick={() => onChangePlayerCustomization({ skin })}
                         aria-label={`Select ${SKIN_SWATCH[skin].label} snake color`}
                         className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-all duration-150 cursor-pointer ${FOCUS_RING} ${
-                          playerSkin === skin
+                          playerCustomization.skin === skin
                             ? 'border-white scale-105 bg-white/[0.14]'
                             : 'border-white/[0.1] bg-black/35 hover:border-white/30'
                         }`}
@@ -501,7 +672,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
                 <div>
                   <div className="text-xs font-medium text-slate-300 mb-1.5">
-                    Huge Arena Size {isHost ? '' : '(Host sets)'}
+                    Arena Size {isHost ? '' : '(Host sets)'}
                   </div>
                   <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
                     {(
@@ -675,7 +846,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
       {
         id: '1P',
         title: 'Solo Classic',
-        meta: 'Endless run · Progressive speed · Top 5 board',
+        meta: 'Combo streaks · Power-ups · Top 5 board',
         icon: User,
       },
       {
@@ -686,13 +857,20 @@ export const Overlays: React.FC<OverlaysProps> = ({
       },
       {
         id: 'MEGA',
-        title: 'Mega Royale · Bluetooth & Podium',
-        meta: 'Huge arena · Link players · 1st, 2nd & 3rd podiums',
+        title: 'Mega Royale Arena',
+        meta: 'Massive map · Online rooms · 1st / 2nd / 3rd podium',
         icon: Crown,
       },
     ];
 
     const canJoinCode = joinCode.trim().length >= 3;
+    const activeSkinInfo = SKIN_SWATCH[playerCustomization.skin] ?? SKIN_SWATCH.LIME;
+    const p2ResolvedSkin =
+      settings.p2Skin && settings.p2Skin !== playerCustomization.skin
+        ? settings.p2Skin
+        : playerCustomization.skin === 'AZURE'
+        ? 'CRIMSON'
+        : 'AZURE';
 
     return (
       <div className="absolute inset-0 bg-[#06080D]/74 backdrop-blur-md z-10 overflow-y-auto overscroll-contain">
@@ -701,7 +879,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
               {/* Left Showcase Column: Hero Key Art + Mode Selector */}
               <div className="lg:col-span-5 flex flex-col justify-between gap-4">
-                {/* Hero Key Art Banner */}
                 <div className="relative rounded-xl overflow-hidden border border-white/[0.1] bg-[#090D16] aspect-[16/9]">
                   {!heroImgFailed ? (
                     <img
@@ -730,15 +907,14 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         Nokia's Vipper
                       </h1>
                       <p className="text-xs text-slate-200/90 mt-1 truncate">
-                        Articulated serpent arcade · Mega Royale podiums
+                        Articulated serpent arcade · Custom skins & Mega Royale
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {/* 3 Mode Cards */}
                 <div>
-                  <div className="text-xs font-medium text-slate-400 mb-2">Select Mode</div>
+                  <div className="text-xs font-medium text-slate-400 mb-2">Game Mode</div>
                   <div className="flex flex-col gap-2">
                     {modes.map(({ id, title, meta, icon: Icon }) => {
                       const active = settings.mode === id;
@@ -776,7 +952,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   </div>
                 </div>
 
-                {/* Unboxed Career Summary Line */}
                 <div className="pt-2.5 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 font-mono tabular-nums">
                   <span>
                     Solo Best <strong className="text-amber-300">{highScores[0]?.score ?? 0}</strong>
@@ -790,155 +965,474 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 </div>
               </div>
 
-              {/* Right Command Column: Display, Rules, and Bluetooth / Mega Connect */}
+              {/* Right Command Column: Clean 3-Tab Studio & Setup */}
               <div className="lg:col-span-7 flex flex-col justify-between gap-4 lg:border-l lg:border-white/[0.08] lg:pl-6">
                 <div className="flex flex-col gap-3.5">
-                  {/* Color Display */}
-                  <div>
-                    <div className="text-xs font-medium text-slate-300 mb-1.5">Display Screen</div>
-                    <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
-                      {(
-                        [
-                          { id: 'NOKIA_CLASSIC', label: 'Nokia Color', swatch: 'bg-[#9AC03D]' },
-                          { id: 'NOKIA_SAPPHIRE', label: 'Nokia TFT', swatch: 'bg-[#173A66]' },
-                          { id: 'OBSIDIAN', label: 'Obsidian', swatch: 'bg-[#141A29]' },
-                        ] as { id: DisplayTheme; label: string; swatch: string }[]
-                      ).map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => onChangeSettings({ theme: item.id })}
-                          className={`flex items-center justify-center gap-1.5 min-h-[38px] py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
-                            settings.theme === item.id
-                              ? 'bg-white/[0.14] text-white'
-                              : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
+                  {/* Tab Switcher */}
+                  <div className="grid grid-cols-3 gap-1 bg-black/40 p-1 border border-white/[0.08] rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('PLAY')}
+                      className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
+                        activeTab === 'PLAY'
+                          ? 'bg-white/[0.14] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Arena Rules</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('STUDIO')}
+                      className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
+                        activeTab === 'STUDIO'
+                          ? 'bg-white/[0.14] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Palette className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                      <span>Snake Studio</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('MULTIPLAYER')}
+                      className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
+                        activeTab === 'MULTIPLAYER'
+                          ? 'bg-white/[0.14] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Bluetooth className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+                      <span>Multiplayer</span>
+                    </button>
+                  </div>
+
+                  {/* TAB 1: ARENA RULES */}
+                  {activeTab === 'PLAY' && (
+                    <div className="flex flex-col gap-3.5">
+                      <div>
+                        <div className="text-xs font-medium text-slate-300 mb-1.5">
+                          Display Screen
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                          {(
+                            [
+                              { id: 'NOKIA_CLASSIC', label: 'Nokia Color', swatch: 'bg-[#9AC03D]' },
+                              { id: 'NOKIA_SAPPHIRE', label: 'Nokia TFT', swatch: 'bg-[#173A66]' },
+                              { id: 'OBSIDIAN', label: 'Obsidian', swatch: 'bg-[#141A29]' },
+                              { id: 'CYBER_GRID', label: 'Cyber Grid', swatch: 'bg-[#0F766E]' },
+                            ] as { id: DisplayTheme; label: string; swatch: string }[]
+                          ).map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => onChangeSettings({ theme: item.id })}
+                              className={`flex items-center justify-center gap-1.5 min-h-[38px] py-2 px-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
+                                settings.theme === item.id
+                                  ? 'bg-white/[0.14] text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              <span
+                                className={`w-2.5 h-2.5 rounded-xs border border-white/25 shrink-0 ${item.swatch}`}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{item.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <div className="text-xs font-medium text-slate-300 mb-1.5">Speed</div>
+                          <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                            {(
+                              [
+                                { id: 'CHILL', label: 'Chill' },
+                                { id: 'ARCADE', label: 'Std' },
+                                { id: 'TURBO', label: 'Turbo' },
+                              ] as { id: SpeedPreset; label: string }[]
+                            ).map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => onChangeSettings({ speed: item.id })}
+                                className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                  settings.speed === item.id
+                                    ? 'bg-white/[0.13] text-white'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-xs font-medium text-slate-300 mb-1.5">
+                            Arena Edges
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                            {(
+                              [
+                                { id: 'SOLID', label: 'Solid Walls' },
+                                { id: 'WRAP', label: 'Wrap Around' },
+                              ] as { id: WallMode; label: string }[]
+                            ).map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => onChangeSettings({ walls: item.id })}
+                                className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                  settings.walls === item.id
+                                    ? 'bg-white/[0.13] text-white'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-xs font-medium text-slate-300 mb-1.5">
+                          Arena Layout
+                        </div>
+                        <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                          {(
+                            [
+                              { id: 'OPEN', label: 'Open Field' },
+                              { id: 'PILLARS', label: 'Stone Pillars' },
+                              { id: 'PORTALS', label: 'Warp Portals' },
+                            ] as { id: ArenaMap; label: string }[]
+                          ).map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => onChangeSettings({ map: item.id })}
+                              className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                settings.map === item.id
+                                  ? 'bg-white/[0.13] text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {item.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <div className="text-xs font-medium text-slate-300 mb-1.5">
+                            Ultra Power-Ups
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                            <button
+                              type="button"
+                              onClick={() => onChangeSettings({ powerUpsEnabled: true })}
+                              className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                settings.powerUpsEnabled
+                                  ? 'bg-amber-400/20 text-amber-200'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Enabled
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onChangeSettings({ powerUpsEnabled: false })}
+                              className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                !settings.powerUpsEnabled
+                                  ? 'bg-white/[0.13] text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Classic Pure
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-xs font-medium text-slate-300 mb-1.5">
+                            Touch Controls
+                          </div>
+                          <div className="grid grid-cols-2 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                            <button
+                              type="button"
+                              onClick={() => onChangeControlScheme('SWIPE')}
+                              className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                controlScheme === 'SWIPE'
+                                  ? 'bg-white/[0.13] text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Swipe Screen
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onChangeControlScheme('DPAD')}
+                              className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                controlScheme === 'DPAD'
+                                  ? 'bg-white/[0.13] text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              On-Screen D-Pad
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {settings.mode === '2P' && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-white/[0.08]">
+                          <div>
+                            <div className="text-xs font-medium text-slate-300 mb-1.5">
+                              Match Format
+                            </div>
+                            <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                              {(
+                                [
+                                  { id: 1, label: '1 Round' },
+                                  { id: 3, label: 'First to 3' },
+                                  { id: 5, label: 'First to 5' },
+                                ] as { id: MatchTarget; label: string }[]
+                              ).map((item) => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => onChangeSettings({ matchTarget: item.id })}
+                                  className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                    settings.matchTarget === item.id
+                                      ? 'bg-white/[0.13] text-white'
+                                      : 'text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {item.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="text-xs font-medium text-slate-300 mb-1.5">
+                              Player 2 Color
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {SNAKE_SKIN_ORDER.slice(0, 6).map((skin) => (
+                                <button
+                                  key={skin}
+                                  type="button"
+                                  onClick={() => onChangeSettings({ p2Skin: skin })}
+                                  aria-label={`Select Player 2 ${SKIN_SWATCH[skin].label} color`}
+                                  className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-all cursor-pointer ${FOCUS_RING} ${
+                                    p2ResolvedSkin === skin
+                                      ? 'border-white bg-white/[0.16] scale-105'
+                                      : 'border-white/[0.1] bg-black/35 hover:border-white/30'
+                                  }`}
+                                  title={SKIN_SWATCH[skin].label}
+                                >
+                                  <span className={`w-4 h-4 rounded-xs ${SKIN_SWATCH[skin].bg}`} />
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Equipped Viper Summary Strip */}
+                      <div className="pt-2.5 border-t border-white/[0.08] flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           <span
-                            className={`w-2.5 h-2.5 rounded-xs border border-white/25 shrink-0 ${item.swatch}`}
+                            className={`w-4 h-4 rounded-xs shrink-0 ${activeSkinInfo.bg}`}
                             aria-hidden="true"
                           />
-                          <span className="truncate">{item.label}</span>
+                          <div className="text-xs text-slate-300 truncate">
+                            <strong className="text-white">{playerName || 'Viper'}</strong> ·{' '}
+                            {activeSkinInfo.label} ·{' '}
+                            {PATTERN_OPTIONS.find((p) => p.id === playerCustomization.pattern)?.label}{' '}
+                            · {HEAD_OPTIONS.find((h) => h.id === playerCustomization.headStyle)?.label}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('STUDIO')}
+                          className={`px-3 py-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200 bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 rounded-lg cursor-pointer whitespace-nowrap shrink-0 transition-colors ${FOCUS_RING}`}
+                        >
+                          Customize Snake
                         </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Speed, Edges, Layout */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <div className="text-xs font-medium text-slate-300 mb-1.5">Speed</div>
-                      <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
-                        {(
-                          [
-                            { id: 'CHILL', label: 'Chill' },
-                            { id: 'ARCADE', label: 'Std' },
-                            { id: 'TURBO', label: 'Turbo' },
-                          ] as { id: SpeedPreset; label: string }[]
-                        ).map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => onChangeSettings({ speed: item.id })}
-                            className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
-                              settings.speed === item.id
-                                ? 'bg-white/[0.13] text-white'
-                                : 'text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-xs font-medium text-slate-300 mb-1.5">Arena Edges</div>
-                      <div className="grid grid-cols-2 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
-                        {(
-                          [
-                            { id: 'SOLID', label: 'Solid' },
-                            { id: 'WRAP', label: 'Wrap' },
-                          ] as { id: WallMode; label: string }[]
-                        ).map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => onChangeSettings({ walls: item.id })}
-                            className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
-                              settings.walls === item.id
-                                ? 'bg-white/[0.13] text-white'
-                                : 'text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="text-xs font-medium text-slate-300 mb-1.5">Arena Layout</div>
-                      <div className="grid grid-cols-2 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
-                        {(
-                          [
-                            { id: 'OPEN', label: 'Open' },
-                            { id: 'PILLARS', label: 'Pillars' },
-                          ] as { id: ArenaMap; label: string }[]
-                        ).map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => onChangeSettings({ map: item.id })}
-                            className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
-                              settings.map === item.id
-                                ? 'bg-white/[0.13] text-white'
-                                : 'text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Mode-Specific Panel */}
-                  {settings.mode === '2P' && (
-                    <div className="pt-2 border-t border-white/[0.08]">
-                      <div className="text-xs font-medium text-slate-300 mb-1.5">Match Format</div>
-                      <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
-                        {(
-                          [
-                            { id: 1, label: '1 Round' },
-                            { id: 3, label: 'First to 3' },
-                            { id: 5, label: 'First to 5' },
-                          ] as { id: MatchTarget; label: string }[]
-                        ).map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => onChangeSettings({ matchTarget: item.id })}
-                            className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
-                              settings.matchTarget === item.id
-                                ? 'bg-white/[0.13] text-white'
-                                : 'text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {item.label}
-                          </button>
-                        ))}
                       </div>
                     </div>
                   )}
 
-                  {settings.mode === 'MEGA' && (
-                    <div className="flex flex-col gap-3.5 pt-2.5 border-t border-white/[0.08]">
-                      {/* Mega Size + Duration */}
+                  {/* TAB 2: SNAKE CUSTOMIZATION STUDIO */}
+                  {activeTab === 'STUDIO' && (
+                    <div className="flex flex-col gap-3">
+                      <div className="relative">
+                        <SnakePreviewCanvas
+                          customization={playerCustomization}
+                          theme={settings.theme}
+                          playerName={playerName}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleRandomizeSnake}
+                          className={`absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold bg-[#0B0E16]/85 hover:bg-[#131926] text-amber-300 border border-white/[0.14] rounded-lg backdrop-blur-sm cursor-pointer transition-colors ${FOCUS_RING}`}
+                        >
+                          <Shuffle className="w-3 h-3" />
+                          <span>Randomize</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                        <div className="sm:col-span-4">
+                          <label
+                            htmlFor="studio-callsign"
+                            className="block text-xs font-medium text-slate-300 mb-1.5"
+                          >
+                            Viper Name
+                          </label>
+                          <input
+                            id="studio-callsign"
+                            type="text"
+                            maxLength={14}
+                            value={playerName}
+                            onChange={(e) => onChangePlayerName(e.target.value)}
+                            placeholder="Your Viper Name"
+                            className={`w-full min-h-[38px] px-3 py-2 bg-black/35 border border-white/[0.12] rounded-lg text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 ${FOCUS_RING}`}
+                          />
+                        </div>
+
+                        <div className="sm:col-span-8">
+                          <div className="text-xs font-medium text-slate-300 mb-1.5">
+                            Skin Color ({activeSkinInfo.label})
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {SNAKE_SKIN_ORDER.map((skin) => (
+                              <button
+                                key={skin}
+                                type="button"
+                                onClick={() => onChangePlayerCustomization({ skin })}
+                                aria-label={`Select ${SKIN_SWATCH[skin].label} snake color`}
+                                className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-all duration-150 cursor-pointer ${FOCUS_RING} ${
+                                  playerCustomization.skin === skin
+                                    ? 'border-white bg-white/[0.18] scale-105'
+                                    : 'border-white/[0.1] bg-black/35 hover:border-white/30'
+                                }`}
+                                title={SKIN_SWATCH[skin].label}
+                              >
+                                <span className={`w-4 h-4 rounded-xs ${SKIN_SWATCH[skin].bg}`} />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-xs font-medium text-slate-300 mb-1.5">
+                          Scale Pattern
+                        </div>
+                        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                          {PATTERN_OPTIONS.map((pat) => (
+                            <button
+                              key={pat.id}
+                              type="button"
+                              onClick={() => onChangePlayerCustomization({ pattern: pat.id })}
+                              className={`min-h-[34px] py-1.5 px-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                playerCustomization.pattern === pat.id
+                                  ? 'bg-white/[0.15] text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {pat.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                           <div className="text-xs font-medium text-slate-300 mb-1.5">
-                            Huge Arena Dimensions
+                            Head Crest
+                          </div>
+                          <div className="grid grid-cols-4 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                            {HEAD_OPTIONS.map((h) => (
+                              <button
+                                key={h.id}
+                                type="button"
+                                onClick={() => onChangePlayerCustomization({ headStyle: h.id })}
+                                className={`min-h-[34px] py-1.5 px-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                  playerCustomization.headStyle === h.id
+                                    ? 'bg-white/[0.15] text-white'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {h.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-xs font-medium text-slate-300 mb-1.5">
+                            Eye Style
+                          </div>
+                          <div className="grid grid-cols-4 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                            {EYE_OPTIONS.map((e) => (
+                              <button
+                                key={e.id}
+                                type="button"
+                                onClick={() => onChangePlayerCustomization({ eyeStyle: e.id })}
+                                className={`min-h-[34px] py-1.5 px-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                  playerCustomization.eyeStyle === e.id
+                                    ? 'bg-white/[0.15] text-white'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {e.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-xs font-medium text-slate-300 mb-1.5 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                          <span>Slither Trail FX</span>
+                        </div>
+                        <div className="grid grid-cols-5 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                          {TRAIL_OPTIONS.map((tr) => (
+                            <button
+                              key={tr.id}
+                              type="button"
+                              onClick={() => onChangePlayerCustomization({ trail: tr.id })}
+                              className={`min-h-[34px] py-1.5 px-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
+                                playerCustomization.trail === tr.id
+                                  ? 'bg-amber-400/20 text-amber-200'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {tr.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 3: MULTIPLAYER & BLUETOOTH */}
+                  {activeTab === 'MULTIPLAYER' && (
+                    <div className="flex flex-col gap-3.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <div className="text-xs font-medium text-slate-300 mb-1.5">
+                            Mega Arena Dimensions
                           </div>
                           <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
                             {(
@@ -993,54 +1487,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         </div>
                       </div>
 
-                      {/* Player Callsign + Skin */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-                        <div>
-                          <label
-                            htmlFor="viper-callsign"
-                            className="block text-xs font-medium text-slate-300 mb-1.5"
-                          >
-                            Player Callsign
-                          </label>
-                          <input
-                            id="viper-callsign"
-                            type="text"
-                            maxLength={14}
-                            value={playerName}
-                            onChange={(e) => onChangePlayerName(e.target.value)}
-                            placeholder="Your Vipper Name"
-                            className={`w-full min-h-[38px] px-3 py-2 bg-black/35 border border-white/[0.12] rounded-lg text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400 ${FOCUS_RING}`}
-                          />
-                        </div>
-
-                        <div>
-                          <div className="text-xs font-medium text-slate-300 mb-1.5">
-                            Vipper Color
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {SNAKE_SKIN_ORDER.map((skin) => (
-                              <button
-                                key={skin}
-                                type="button"
-                                onClick={() => onChangePlayerSkin(skin)}
-                                aria-label={`Select ${SKIN_SWATCH[skin].label} snake color`}
-                                className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-all duration-150 cursor-pointer ${FOCUS_RING} ${
-                                  playerSkin === skin
-                                    ? 'border-white bg-white/[0.16] scale-105'
-                                    : 'border-white/[0.1] bg-black/35 hover:border-white/30'
-                                }`}
-                                title={SKIN_SWATCH[skin].label}
-                              >
-                                <span
-                                  className={`w-4 h-4 rounded-xs ${SKIN_SWATCH[skin].bg}`}
-                                />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Bluetooth & Nearby Link Section (Clean Hairline Separation) */}
                       <div className="pt-3 border-t border-white/[0.08] flex flex-col gap-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
@@ -1049,7 +1495,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
                               Bluetooth & Nearby Room Link
                             </span>
                             <span className="text-[11px] text-slate-400 whitespace-nowrap">
-                              · {!isOnline ? 'Offline · Bots Ready' : wsConnected ? 'Arena Online' : 'Connecting...'}
+                              ·{' '}
+                              {!isOnline
+                                ? 'Offline · Bots Ready'
+                                : wsConnected
+                                ? 'Arena Online'
+                                : 'Connecting...'}
                             </span>
                           </div>
 
@@ -1080,7 +1531,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                           </div>
                         )}
 
-                        {/* Join by Code + Nearby Rooms Radar */}
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                           <form
                             onSubmit={(e) => {
@@ -1158,9 +1608,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                           )
                         )}
 
-                        {roomError && (
-                          <div className="text-[11px] text-rose-300">{roomError}</div>
-                        )}
+                        {roomError && <div className="text-[11px] text-rose-300">{roomError}</div>}
                       </div>
                     </div>
                   )}
@@ -1178,13 +1626,17 @@ export const Overlays: React.FC<OverlaysProps> = ({
                       </>
                     ) : settings.mode === 'MEGA' ? (
                       <>
-                        <span>Steer: Swipe, Arrow / W A S D, or Paired Bluetooth Gamepad</span>
+                        <span>Steer: Swipe, D-Pad, Arrow / W A S D, or Bluetooth Gamepad</span>
                         <span className="font-mono text-amber-300">Crash Drops +20 Loot</span>
                       </>
                     ) : (
                       <>
-                        <span>Steer: Swipe screen, drag mouse, or Arrow / W A S D keys</span>
-                        <span className="font-mono text-amber-300">Golden Orb +30</span>
+                        <span>Steer: Swipe screen, D-Pad, or Arrow / W A S D keys</span>
+                        <span className="font-mono text-amber-300">
+                          {settings.powerUpsEnabled
+                            ? 'Combo Streaks + Power-Up Orbs'
+                            : 'Golden Orb +30'}
+                        </span>
                       </>
                     )}
                   </div>
@@ -1211,7 +1663,11 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         disabled={!isOnline}
                         onClick={onCreateMegaRoom}
                         className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-amber-400 hover:bg-amber-300 disabled:bg-white/[0.06] disabled:text-slate-500 disabled:cursor-not-allowed text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
-                        title={!isOnline ? 'Online rooms require an internet connection' : 'Host an online multiplayer room'}
+                        title={
+                          !isOnline
+                            ? 'Online rooms require an internet connection'
+                            : 'Host an online multiplayer room'
+                        }
                       >
                         <Plus className="w-4 h-4" />
                         <span>{isOnline ? 'Host Online Room' : 'Host Online (Offline)'}</span>
@@ -1281,7 +1737,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
       roundOutcome.winner === 1
         ? 'text-amber-300'
         : roundOutcome.winner === 2
-        ? 'text-emerald-300'
+        ? 'text-sky-300'
         : 'text-slate-200';
 
     return (
@@ -1293,7 +1749,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
           <div className="mt-4 py-3 px-4 bg-black/35 border border-white/[0.07] rounded-xl flex items-center justify-center gap-6 font-display text-2xl font-bold tabular-nums">
             <span className="text-amber-400">{p1RoundWins}</span>
             <span className="text-slate-500 text-sm">—</span>
-            <span className="text-emerald-400">{p2RoundWins}</span>
+            <span className="text-sky-400">{p2RoundWins}</span>
           </div>
 
           <button
@@ -1337,9 +1793,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 </p>
               </div>
 
-              {/* Visual 1st / 2nd / 3rd Podium */}
               <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-4 items-end">
-                {/* 2nd Place (Silver) */}
                 <div className="flex flex-col items-center min-w-0">
                   {second ? (
                     <>
@@ -1360,7 +1814,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   </div>
                 </div>
 
-                {/* 1st Place (Gold) */}
                 <div className="flex flex-col items-center min-w-0">
                   {first ? (
                     <>
@@ -1381,7 +1834,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   </div>
                 </div>
 
-                {/* 3rd Place (Bronze) */}
                 <div className="flex flex-col items-center min-w-0">
                   {third ? (
                     <>
@@ -1403,7 +1855,6 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 </div>
               </div>
 
-              {/* Full Standings Table */}
               <div className="mt-4 border border-white/[0.08] rounded-xl bg-black/35 divide-y divide-white/[0.06] max-h-44 overflow-y-auto">
                 {standings.map((s) => (
                   <div
@@ -1571,7 +2022,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
       matchWinner === 1
         ? 'text-amber-300'
         : matchWinner === 2
-        ? 'text-emerald-300'
+        ? 'text-sky-300'
         : 'text-white';
 
     return (
@@ -1591,7 +2042,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
             <div className="flex items-center justify-between font-display text-2xl font-bold tabular-nums">
               <span className="text-amber-400">{p1RoundWins}</span>
               <span className="text-slate-600 text-sm">—</span>
-              <span className="text-emerald-400">{p2RoundWins}</span>
+              <span className="text-sky-400">{p2RoundWins}</span>
             </div>
             <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between text-xs font-mono text-slate-400 tabular-nums">
               <span>Final Round: {p1Score}</span>
