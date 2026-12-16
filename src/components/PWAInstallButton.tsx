@@ -59,8 +59,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         type="button"
         onClick={handleInstallClick}
         disabled={installing}
-        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 ${
-          variant === 'menu' ? menuBtnClass : headerBtnClass
+        className={`inline-flex items-center justify-center gap-1.5 text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80 ${
+          variant === 'menu'
+            ? `min-h-[42px] px-3.5 py-2 rounded-lg ${menuBtnClass}`
+            : `min-h-[34px] px-2.5 py-1.5 rounded-md ${headerBtnClass}`
         }`}
         title="Install Nokia's Vipper as an app"
       >

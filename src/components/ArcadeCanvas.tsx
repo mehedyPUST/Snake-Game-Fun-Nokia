@@ -625,7 +625,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
 
       ctx.restore();
 
-      // 9. Tactical Radar Minimap for Mega Royale huge arena
+      // 9. Tactical Radar Minimap + Top 3 Live Podium Tracker for Mega Royale
       if (isMegaCamera && curState !== 'TITLE_MENU') {
         drawMegaMinimap(
           ctx,
@@ -637,6 +637,9 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
           cell,
           curLocalPid
         );
+        if (curState === 'PLAYING') {
+          drawMegaTopThree(ctx, world, viewW, curLocalPid);
+        }
       }
 
       // 10. Active sliding-anchor virtual joystick indicator & swipe ripples
@@ -861,6 +864,65 @@ function drawMegaMinimap(
     Math.max(4, camCols * scale),
     Math.max(4, camRows * scale)
   );
+
+  ctx.restore();
+}
+
+function drawMegaTopThree(
+  ctx: CanvasRenderingContext2D,
+  world: EngineWorld,
+  viewW: number,
+  localPlayerId?: string
+) {
+  if (world.snakes.length === 0) return;
+
+  const sorted = [...world.snakes]
+    .sort((a, b) => {
+      if (a.alive !== b.alive) return a.alive ? -1 : 1;
+      if (a.alive && b.alive) return b.score - a.score || b.body.length - a.body.length;
+      return (b.eliminatedAtTick ?? 0) - (a.eliminatedAtTick ?? 0) || b.score - a.score;
+    })
+    .slice(0, 3);
+
+  const boxW = viewW < 640 ? 156 : 190;
+  const rowH = 19;
+  const boxH = 14 + sorted.length * rowH;
+  const x = 12;
+  const y = 12;
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.78)';
+  roundRectPath(ctx, x, y, boxW, boxH, 8);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const rankColors = ['#FBBF24', '#CBD5E1', '#FB923C'];
+  sorted.forEach((s, idx) => {
+    const ry = y + 18 + idx * rowH;
+    const isMe = Boolean(localPlayerId && s.playerId === localPlayerId);
+    const skin = s.skin ? SNAKE_SKINS[s.skin] : SNAKE_SKINS.LIME;
+
+    ctx.font = '700 11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = rankColors[idx] ?? '#94A3B8';
+    ctx.fillText(`${idx + 1}.`, x + 9, ry);
+
+    ctx.fillStyle = skin.minimapColor;
+    ctx.fillRect(x + 28, ry - 8, 7, 7);
+
+    const maxChars = viewW < 640 ? 8 : 11;
+    const rawName = s.name.length > maxChars ? `${s.name.slice(0, maxChars - 1)}…` : s.name;
+    ctx.font = `${isMe ? '700' : '500'} 11px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillStyle = isMe ? '#FDE68A' : s.alive ? '#F8FAFC' : '#94A3B8';
+    ctx.fillText(rawName, x + 40, ry);
+
+    ctx.font = '600 11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillText(`${s.score}`, x + boxW - 9, ry);
+  });
 
   ctx.restore();
 }
