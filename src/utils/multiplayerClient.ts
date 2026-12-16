@@ -41,6 +41,24 @@ class MultiplayerClient {
   private connectPromise: Promise<void> | null = null;
   private reconnectTimer: number | null = null;
   private shouldStayConnected = false;
+  private networkListenersBound = false;
+
+  private ensureNetworkListeners() {
+    if (this.networkListenersBound || typeof window === 'undefined') return;
+    this.networkListenersBound = true;
+    window.addEventListener('offline', () => {
+      if (this.reconnectTimer !== null) {
+        window.clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+      }
+      this.callbacks.onConnectionChange?.(false);
+    });
+    window.addEventListener('online', () => {
+      if (this.shouldStayConnected && !this.isConnected()) {
+        this.connect().catch(() => {});
+      }
+    });
+  }
 
   public setCallbacks(cb: MultiplayerCallbacks) {
     this.callbacks = cb;
@@ -73,6 +91,10 @@ class MultiplayerClient {
 
   public connect(): Promise<void> {
     this.shouldStayConnected = true;
+    this.ensureNetworkListeners();
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return Promise.reject(new Error('Offline'));
+    }
     if (this.isConnected()) {
       return Promise.resolve();
     }
@@ -228,12 +250,19 @@ class MultiplayerClient {
   }
 
   private scheduleReconnect() {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return;
+    }
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
     }
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
-      if (this.shouldStayConnected && !this.isConnected()) {
+      if (
+        this.shouldStayConnected &&
+        !this.isConnected() &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
         this.connect().catch(() => {});
       }
     }, 1500);

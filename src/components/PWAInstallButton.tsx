@@ -129,7 +129,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-white/[0.08] rounded text-white font-medium">
                         <MoreVertical className="w-3.5 h-3.5" /> Menu
                       </span>
-                      <span>then <strong className="text-white">Add to Home screen</strong> or <strong className="text-white">Install app</strong>.</span>
+                      <span>then <strong className="text-white">Add to Home screen</strong> or <strong className="text-white">Install app</strong> to install it on Android for offline play.</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <Smartphone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />

@@ -367,19 +367,21 @@ export default function App() {
       },
     });
 
-    multiplayerClient.connect().then(() => {
-      const params = new URLSearchParams(window.location.search);
-      const inviteRoom = params.get('room');
-      if (inviteRoom && inviteRoom.trim()) {
-        const cleanCode = inviteRoom.trim().toUpperCase();
-        setSettings((prev) => ({ ...prev, mode: 'MEGA' }));
-        multiplayerClient.joinRoom({
-          code: cleanCode,
-          name: initialProfile.current.name,
-          skin: initialProfile.current.skin,
-        });
-      }
-    }).catch(() => {});
+    if (typeof navigator === 'undefined' || navigator.onLine) {
+      multiplayerClient.connect().then(() => {
+        const params = new URLSearchParams(window.location.search);
+        const inviteRoom = params.get('room');
+        if (inviteRoom && inviteRoom.trim()) {
+          const cleanCode = inviteRoom.trim().toUpperCase();
+          setSettings((prev) => ({ ...prev, mode: 'MEGA' }));
+          multiplayerClient.joinRoom({
+            code: cleanCode,
+            name: initialProfile.current.name,
+            skin: initialProfile.current.skin,
+          });
+        }
+      }).catch(() => {});
+    }
 
     return () => {
       multiplayerClient.disconnect();
@@ -652,7 +654,7 @@ export default function App() {
         }
         return next;
       });
-      if (patch.mode === 'MEGA') {
+      if (patch.mode === 'MEGA' && (typeof navigator === 'undefined' || navigator.onLine)) {
         multiplayerClient.connect().then(() => {
           multiplayerClient.requestNearbyRooms();
         }).catch(() => {});
@@ -997,6 +999,7 @@ export default function App() {
           nearbyRooms={nearbyRooms}
           roomError={roomError}
           wsConnected={wsConnected}
+          isOnline={isOnline}
           localEliminatedInMega={localEliminatedInMega}
           megaStandings={megaStandings}
           onChangePlayerName={(name) => {

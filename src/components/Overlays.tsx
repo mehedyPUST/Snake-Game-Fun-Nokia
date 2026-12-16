@@ -42,8 +42,9 @@ import {
 } from '../types/game';
 import { SNAKE_SKIN_ORDER } from '../engine/snakeEngine';
 import { PWAInstallButton } from './PWAInstallButton';
+import heroArenaImg from '../assets/images/ultra_viper_arena_1797426749040.jpg';
 
-const HERO_IMAGE_URL = '/src/assets/images/ultra_viper_arena_1797426749040.jpg';
+const HERO_IMAGE_URL = heroArenaImg;
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80';
@@ -86,6 +87,7 @@ interface OverlaysProps {
   nearbyRooms: NearbyRoomSummary[];
   roomError: string | null;
   wsConnected: boolean;
+  isOnline: boolean;
   localEliminatedInMega: { rank: number; reason: string } | null;
   megaStandings: MegaStanding[];
   onChangePlayerName: (name: string) => void;
@@ -138,6 +140,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
   nearbyRooms,
   roomError,
   wsConnected,
+  isOnline,
   localEliminatedInMega,
   megaStandings,
   onChangePlayerName,
@@ -1046,7 +1049,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                               Bluetooth & Nearby Room Link
                             </span>
                             <span className="text-[11px] text-slate-400 whitespace-nowrap">
-                              · {wsConnected ? 'Arena Online' : 'Connecting...'}
+                              · {!isOnline ? 'Offline · Bots Ready' : wsConnected ? 'Arena Online' : 'Connecting...'}
                             </span>
                           </div>
 
@@ -1205,11 +1208,13 @@ export const Overlays: React.FC<OverlaysProps> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={!isOnline}
                         onClick={onCreateMegaRoom}
-                        className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
+                        className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-amber-400 hover:bg-amber-300 disabled:bg-white/[0.06] disabled:text-slate-500 disabled:cursor-not-allowed text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
+                        title={!isOnline ? 'Online rooms require an internet connection' : 'Host an online multiplayer room'}
                       >
                         <Plus className="w-4 h-4" />
-                        <span>Host Online Room</span>
+                        <span>{isOnline ? 'Host Online Room' : 'Host Online (Offline)'}</span>
                       </button>
                     </div>
                   ) : (
