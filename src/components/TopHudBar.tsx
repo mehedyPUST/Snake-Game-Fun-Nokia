@@ -89,9 +89,14 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
       <button
         type="button"
         onClick={onOpenMenu}
-        className="font-display text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
+        className="inline-flex items-center gap-2 font-display text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 hover:opacity-85 transition-opacity cursor-pointer"
       >
-        Viper Grid
+        <img
+          src="/game-icon.png"
+          alt="Nokia's Vipper icon"
+          className="w-7 h-7 object-contain shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
+        />
+        <span>Nokia's Vipper</span>
       </button>
 
       {/* Zone 2: Live Compact Telemetry (1P, 2P, or MEGA) */}

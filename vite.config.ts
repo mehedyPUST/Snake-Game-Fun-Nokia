@@ -12,11 +12,11 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['apple-touch-icon.png', 'icon.svg'],
+        includeAssets: ['apple-touch-icon.png', 'game-icon.png'],
         manifest: {
           id: '/',
-          name: 'Viper Grid',
-          short_name: 'Viper Grid',
+          name: "Nokia's Vipper",
+          short_name: "Nokia's Vipper",
           description:
             'Full-screen Nokia color display Snake game with realistic spotted snakes, swipe controls, and 2-player local multiplayer.',
           theme_color: '#172808',

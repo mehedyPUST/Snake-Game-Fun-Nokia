@@ -673,7 +673,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 {!heroImgFailed ? (
                   <img
                     src={HERO_IMAGE_URL}
-                    alt="Three serpents racing across the Viper Grid Mega Arena toward a golden orb"
+                    alt="Three serpents racing across the Nokia's Vipper Mega Arena toward a golden orb"
                     referrerPolicy="no-referrer"
                     onError={() => setHeroImgFailed(true)}
                     className="w-full h-full object-cover"
@@ -683,14 +683,23 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     <Gamepad2 className="w-12 h-12 text-amber-400/70" />
                   </div>
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F18] via-[#0B0F18]/45 to-transparent" />
-                <div className="absolute bottom-0 left-0 right-0 p-4">
-                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight text-balance">
-                    Viper Grid
-                  </h1>
-                  <p className="text-xs text-slate-200 mt-1">
-                    Ultra Arcade Edition · Articulated serpent physics & Mega Royale podiums
-                  </p>
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F18] via-[#0B0F18]/50 to-transparent" />
+                <div className="absolute bottom-0 left-0 right-0 p-4 flex items-end gap-3">
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl bg-[#172808]/90 border border-emerald-400/35 p-1.5 shrink-0 shadow-lg flex items-center justify-center">
+                    <img
+                      src="/game-icon.png"
+                      alt="Nokia's Vipper mascot icon"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-white tracking-tight text-balance leading-tight">
+                      Nokia's Vipper
+                    </h1>
+                    <p className="text-xs text-slate-200 mt-1">
+                      Ultra Arcade Edition · Articulated serpent physics & Mega Royale podiums
+                    </p>
+                  </div>
                 </div>
               </div>
 

@@ -33,7 +33,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
           variant === 'menu' ? menuBtnClass : headerBtnClass
         }`}
-        title="Install Viper Grid as an app"
+        title="Install Nokia's Vipper as an app"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         <span>Install App</span>
