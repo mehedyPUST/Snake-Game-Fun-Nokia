@@ -11,7 +11,12 @@ export type ServerMessage =
   | { type: 'welcome'; playerId: string }
   | { type: 'nearby:rooms'; rooms: NearbyRoomSummary[] }
   | { type: 'room:state'; room: RoomLobbyState }
-  | { type: 'world:state'; world: EngineWorld; remainingSeconds: number; tickEvents: { ate: boolean; golden: boolean; crashed: boolean } }
+  | {
+      type: 'world:state';
+      world: EngineWorld;
+      remainingSeconds: number;
+      tickEvents: { ate: boolean; golden: boolean; crashed: boolean };
+    }
   | { type: 'error'; message: string };
 
 export interface MultiplayerCallbacks {
@@ -29,100 +34,209 @@ export interface MultiplayerCallbacks {
 
 class MultiplayerClient {
   private ws: WebSocket | null = null;
+  private sse: EventSource | null = null;
+  private transport: 'none' | 'ws' | 'sse' = 'none';
+  private playerId: string = '';
   private callbacks: MultiplayerCallbacks = {};
+  private connectPromise: Promise<void> | null = null;
   private reconnectTimer: number | null = null;
   private shouldStayConnected = false;
-  private pendingMessages: string[] = [];
 
   public setCallbacks(cb: MultiplayerCallbacks) {
     this.callbacks = cb;
   }
 
   public isConnected(): boolean {
-    return this.ws?.readyState === WebSocket.OPEN;
+    if (this.transport === 'ws') {
+      return this.ws?.readyState === WebSocket.OPEN;
+    }
+    if (this.transport === 'sse') {
+      return this.sse?.readyState === EventSource.OPEN;
+    }
+    return false;
+  }
+
+  private handleServerMessage(data: ServerMessage) {
+    if (data.type === 'welcome') {
+      this.playerId = data.playerId;
+      this.callbacks.onWelcome?.(data.playerId);
+    } else if (data.type === 'nearby:rooms') {
+      this.callbacks.onNearbyRooms?.(data.rooms);
+    } else if (data.type === 'room:state') {
+      this.callbacks.onRoomState?.(data.room);
+    } else if (data.type === 'world:state') {
+      this.callbacks.onWorldState?.(data.world, data.remainingSeconds, data.tickEvents);
+    } else if (data.type === 'error') {
+      this.callbacks.onError?.(data.message);
+    }
   }
 
   public connect(): Promise<void> {
     this.shouldStayConnected = true;
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.isConnected()) {
       return Promise.resolve();
     }
-    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) {
-      return new Promise((resolve) => {
-        const check = window.setInterval(() => {
-          if (this.ws?.readyState === WebSocket.OPEN) {
-            window.clearInterval(check);
-            resolve();
-          }
-        }, 50);
-        window.setTimeout(() => {
-          window.clearInterval(check);
-          resolve();
-        }, 3000);
-      });
+    if (this.connectPromise) {
+      return this.connectPromise;
     }
 
+    this.connectPromise = this.tryWebSocket()
+      .catch(() => this.trySse())
+      .finally(() => {
+        this.connectPromise = null;
+      });
+
+    return this.connectPromise;
+  }
+
+  private tryWebSocket(): Promise<void> {
     return new Promise((resolve, reject) => {
+      if (typeof WebSocket === 'undefined') {
+        reject(new Error('WebSocket unavailable'));
+        return;
+      }
+
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const url = `${protocol}//${window.location.host}/ws`;
-      const socket = new WebSocket(url);
-      this.ws = socket;
+      let socket: WebSocket;
+      try {
+        socket = new WebSocket(url);
+      } catch (err) {
+        reject(err);
+        return;
+      }
 
       let settled = false;
-
-      socket.onopen = () => {
-        this.callbacks.onConnectionChange?.(true);
-        while (this.pendingMessages.length > 0) {
-          const msg = this.pendingMessages.shift();
-          if (msg) socket.send(msg);
-        }
+      const timeout = window.setTimeout(() => {
         if (!settled) {
           settled = true;
-          resolve();
+          try {
+            socket.close();
+          } catch {
+            // ignore
+          }
+          reject(new Error('WebSocket handshake timeout'));
         }
+      }, 1800);
+
+      socket.onopen = () => {
+        window.clearTimeout(timeout);
+        if (settled) {
+          socket.close();
+          return;
+        }
+        settled = true;
+        this.ws = socket;
+        this.transport = 'ws';
+        this.callbacks.onConnectionChange?.(true);
+        resolve();
       };
 
       socket.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data) as ServerMessage;
-          if (data.type === 'welcome') {
-            this.callbacks.onWelcome?.(data.playerId);
-          } else if (data.type === 'nearby:rooms') {
-            this.callbacks.onNearbyRooms?.(data.rooms);
-          } else if (data.type === 'room:state') {
-            this.callbacks.onRoomState?.(data.room);
-          } else if (data.type === 'world:state') {
-            this.callbacks.onWorldState?.(data.world, data.remainingSeconds, data.tickEvents);
-          } else if (data.type === 'error') {
-            this.callbacks.onError?.(data.message);
-          }
+          this.handleServerMessage(data);
         } catch {
           // Ignore malformed frame
         }
       };
 
       socket.onclose = () => {
-        this.callbacks.onConnectionChange?.(false);
-        this.ws = null;
+        window.clearTimeout(timeout);
+        if (this.ws === socket) {
+          this.ws = null;
+          if (this.transport === 'ws') {
+            this.transport = 'none';
+            this.callbacks.onConnectionChange?.(false);
+          }
+          if (this.shouldStayConnected) {
+            this.scheduleReconnect();
+          }
+        }
         if (!settled) {
           settled = true;
-          reject(new Error('Failed to connect to multiplayer server'));
-        }
-        if (this.shouldStayConnected) {
-          if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
-          this.reconnectTimer = window.setTimeout(() => {
-            this.connect().catch(() => {});
-          }, 1500);
+          reject(new Error('WebSocket closed before open'));
         }
       };
 
       socket.onerror = () => {
+        window.clearTimeout(timeout);
         if (!settled) {
           settled = true;
-          reject(new Error('WebSocket connection error'));
+          reject(new Error('WebSocket error'));
         }
       };
     });
+  }
+
+  private trySse(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (this.sse) {
+        this.sse.close();
+        this.sse = null;
+      }
+
+      const query = this.playerId ? `?playerId=${encodeURIComponent(this.playerId)}` : '';
+      const source = new EventSource(`/api/mp/stream${query}`);
+      let settled = false;
+
+      const timeout = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          source.close();
+          reject(new Error('SSE stream timeout'));
+        }
+      }, 4500);
+
+      source.onopen = () => {
+        window.clearTimeout(timeout);
+        if (!settled) {
+          settled = true;
+          this.sse = source;
+          this.transport = 'sse';
+          this.callbacks.onConnectionChange?.(true);
+          resolve();
+        }
+      };
+
+      source.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data) as ServerMessage;
+          this.handleServerMessage(data);
+        } catch {
+          // Ignore malformed SSE event
+        }
+      };
+
+      source.onerror = () => {
+        window.clearTimeout(timeout);
+        if (source.readyState === EventSource.CLOSED) {
+          if (this.sse === source) {
+            this.sse = null;
+            this.transport = 'none';
+            this.callbacks.onConnectionChange?.(false);
+          }
+          if (!settled) {
+            settled = true;
+            reject(new Error('Unable to connect to multiplayer stream'));
+          } else if (this.shouldStayConnected) {
+            this.scheduleReconnect();
+          }
+        }
+      };
+    });
+  }
+
+  private scheduleReconnect() {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+    }
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.shouldStayConnected && !this.isConnected()) {
+        this.connect().catch(() => {});
+      }
+    }, 1500);
   }
 
   public disconnect() {
@@ -135,21 +249,53 @@ class MultiplayerClient {
       this.ws.close();
       this.ws = null;
     }
-    this.pendingMessages = [];
+    if (this.sse) {
+      this.sse.close();
+      this.sse = null;
+    }
+    this.transport = 'none';
   }
 
-  private send(payload: object) {
-    const json = JSON.stringify(payload);
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(json);
-    } else {
-      this.pendingMessages.push(json);
-      this.connect().catch(() => {});
+  private async send(payload: Record<string, unknown>) {
+    if (this.transport === 'ws' && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(payload));
+      return;
+    }
+
+    if (!this.isConnected()) {
+      await this.connect();
+    }
+
+    if (this.transport === 'ws' && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(payload));
+      return;
+    }
+
+    const res = await fetch('/api/mp/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerId: this.playerId || undefined,
+        ...payload,
+      }),
+    });
+
+    const data = (await res.json()) as {
+      ok?: boolean;
+      playerId?: string;
+      error?: string;
+    };
+    if (data.playerId && !this.playerId) {
+      this.playerId = data.playerId;
+      this.callbacks.onWelcome?.(data.playerId);
+    }
+    if (!res.ok && data.error) {
+      this.callbacks.onError?.(data.error);
     }
   }
 
   public requestNearbyRooms() {
-    this.send({ type: 'list_rooms' });
+    this.send({ type: 'list_rooms' }).catch(() => {});
   }
 
   public createRoom(params: {
@@ -158,7 +304,7 @@ class MultiplayerClient {
     bluetoothLabel?: string;
     config: RoomConfig;
   }) {
-    this.send({ type: 'create_room', ...params });
+    return this.send({ type: 'create_room', ...params });
   }
 
   public joinRoom(params: {
@@ -167,11 +313,11 @@ class MultiplayerClient {
     skin: SnakeSkinId;
     bluetoothLabel?: string;
   }) {
-    this.send({ type: 'join_room', ...params });
+    return this.send({ type: 'join_room', ...params });
   }
 
   public leaveRoom() {
-    this.send({ type: 'leave_room' });
+    this.send({ type: 'leave_room' }).catch(() => {});
   }
 
   public updateProfile(params: {
@@ -179,28 +325,36 @@ class MultiplayerClient {
     skin: SnakeSkinId;
     bluetoothLabel?: string;
   }) {
-    this.send({ type: 'update_profile', ...params });
+    this.send({ type: 'update_profile', ...params }).catch(() => {});
   }
 
   public toggleReady() {
-    this.send({ type: 'toggle_ready' });
+    this.send({ type: 'toggle_ready' }).catch(() => {});
   }
 
   public updateConfig(config: Partial<RoomConfig>) {
-    this.send({ type: 'update_config', config });
+    this.send({ type: 'update_config', config }).catch(() => {});
   }
 
   public startMatch() {
-    this.send({ type: 'start_match' });
+    return this.send({ type: 'start_match' });
   }
 
   public returnToLobby() {
-    this.send({ type: 'return_to_lobby' });
+    this.send({ type: 'return_to_lobby' }).catch(() => {});
   }
 
   public sendTurn(dir: Direction) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.transport === 'ws' && this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: 'turn', dir }));
+      return;
+    }
+    if (this.playerId) {
+      fetch('/api/mp/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId: this.playerId, type: 'turn', dir }),
+      }).catch(() => {});
     }
   }
 }

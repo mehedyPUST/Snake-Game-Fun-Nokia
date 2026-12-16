@@ -8,9 +8,11 @@ import {
   computeMegaStandings,
   computeResponsiveGrid,
   createInitialWorld,
+  createMegaWorld,
   DEFAULT_GRID,
   getLevelNumber,
   getTickIntervalMs,
+  pickBotDirection,
   queueSnakeTurn,
   stepVisualEffects,
   stepWorld,
@@ -24,6 +26,7 @@ import {
   GameState,
   GridSize,
   HighScoreEntry,
+  MegaStanding,
   MegaStats,
   NearbyRoomSummary,
   RoomConfig,
@@ -100,6 +103,7 @@ export default function App() {
     rank: number;
     reason: string;
   } | null>(null);
+  const [megaStandings, setMegaStandings] = useState<MegaStanding[]>([]);
   const [frameTrigger, setFrameTrigger] = useState<number>(0);
 
   const gridSizeRef = useRef<GridSize>(DEFAULT_GRID);
@@ -111,6 +115,8 @@ export default function App() {
   const settingsRef = useRef<GameSettings>(settings);
   const gameStateRef = useRef<GameState>(gameState);
   const localPlayerIdRef = useRef<string>(localPlayerId);
+  const roomStateRef = useRef<RoomLobbyState | null>(roomState);
+  const localMegaEndAtRef = useRef<number>(0);
   const p1WinsRef = useRef<number>(0);
   const p2WinsRef = useRef<number>(0);
   const duelStatsRef = useRef<DuelStats>(duelStats);
@@ -138,6 +144,10 @@ export default function App() {
   useEffect(() => {
     localPlayerIdRef.current = localPlayerId;
   }, [localPlayerId]);
+
+  useEffect(() => {
+    roomStateRef.current = roomState;
+  }, [roomState]);
 
   useEffect(() => {
     duelStatsRef.current = duelStats;
@@ -364,9 +374,9 @@ export default function App() {
     [syncHudFromWorld]
   );
 
-  // Local countdown for 1P / 2P (MEGA countdown is server-driven)
+  // Local countdown for 1P / 2P / Instant Local Mega (Online MEGA countdown is server-driven)
   useEffect(() => {
-    if (gameState !== 'COUNTDOWN' || settings.mode === 'MEGA') return;
+    if (gameState !== 'COUNTDOWN' || (settings.mode === 'MEGA' && roomState !== null)) return;
 
     const timer = window.setTimeout(() => {
       if (countdownValue > 1) {
@@ -377,24 +387,29 @@ export default function App() {
         setCountdownValue(0);
         soundFX.playCountdownTick(true);
         tickProgressRef.current = 0;
+        if (settingsRef.current.mode === 'MEGA') {
+          localMegaEndAtRef.current =
+            Date.now() + settingsRef.current.megaDuration * 1000;
+        }
         setGameState('PLAYING');
       }
     }, 500);
 
     return () => window.clearTimeout(timer);
-  }, [gameState, countdownValue, settings.mode]);
+  }, [gameState, countdownValue, settings.mode, roomState]);
 
   const handlePlayerTurn = useCallback((playerId: 1 | 2, dir: Direction) => {
     if (gameStateRef.current !== 'PLAYING') return;
 
     if (settingsRef.current.mode === 'MEGA') {
-      const localSnake = worldRef.current.snakes.find(
-        (s) => s.playerId === localPlayerIdRef.current
-      );
+      const pid = localPlayerIdRef.current || 'local-player';
+      const localSnake = worldRef.current.snakes.find((s) => s.playerId === pid);
       if (localSnake && queueSnakeTurn(localSnake, dir)) {
         soundFX.playTurn();
       }
-      multiplayerClient.sendTurn(dir);
+      if (roomStateRef.current) {
+        multiplayerClient.sendTurn(dir);
+      }
       return;
     }
 
@@ -405,7 +420,7 @@ export default function App() {
     }
   }, []);
 
-  // Main RAF loop: local 1P/2P simulation + MEGA interpolation + Bluetooth gamepad polling
+  // Main RAF loop: local 1P/2P/Instant-Mega simulation + Online MEGA interpolation + Bluetooth gamepad polling
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
@@ -418,6 +433,7 @@ export default function App() {
       const state = gameStateRef.current;
       const world = worldRef.current;
       const mode = settingsRef.current.mode;
+      const isOnlineMega = mode === 'MEGA' && roomStateRef.current !== null;
 
       // Poll Bluetooth wireless controller if connected
       if (state === 'PLAYING') {
@@ -430,7 +446,7 @@ export default function App() {
         }
       }
 
-      if (state === 'PLAYING' && mode === 'MEGA') {
+      if (state === 'PLAYING' && isOnlineMega) {
         const totalApples = world.snakes.reduce((acc, s) => acc + s.applesEaten, 0);
         const tickMs = getTickIntervalMs(settingsRef.current.speed, totalApples);
         const elapsed = now - lastServerTickAtRef.current;
@@ -443,6 +459,16 @@ export default function App() {
         let stepped = false;
         while (accumulator >= tickMs && gameStateRef.current === 'PLAYING') {
           accumulator -= tickMs;
+
+          if (mode === 'MEGA') {
+            for (const snake of world.snakes) {
+              if (snake.isBot && snake.alive) {
+                const botDir = pickBotDirection(world, snake, settingsRef.current.walls);
+                if (botDir) queueSnakeTurn(snake, botDir);
+              }
+            }
+          }
+
           const events = stepWorld(world, settingsRef.current);
           stepped = true;
 
@@ -456,9 +482,43 @@ export default function App() {
             soundFX.playCrash();
           }
 
-          if (events.roundEnded) {
+          let timeExpired = false;
+          if (mode === 'MEGA') {
+            const rem = Math.max(0, Math.ceil((localMegaEndAtRef.current - Date.now()) / 1000));
+            setMegaTimeLeft(rem);
+            if (rem <= 0) {
+              timeExpired = true;
+              world.roundOutcome = {
+                winner: world.roundOutcome.winner,
+                reason: 'Time Expired · Final Standings Locked',
+              };
+            }
+          }
+
+          if (events.roundEnded || timeExpired) {
             tickProgressRef.current = 1;
             if (settingsRef.current.mode === '1P') {
+              gameStateRef.current = 'GAME_OVER';
+              setGameState('GAME_OVER');
+            } else if (settingsRef.current.mode === 'MEGA') {
+              const standings = computeMegaStandings(world);
+              setMegaStandings(standings);
+              setLocalEliminatedInMega(null);
+              const myRow = standings.find(
+                (s) => s.playerId === (localPlayerIdRef.current || 'local-player')
+              );
+              if (myRow) {
+                const cur = megaStatsRef.current;
+                const nextStats: MegaStats = {
+                  firstPlace: cur.firstPlace + (myRow.rank === 1 ? 1 : 0),
+                  secondPlace: cur.secondPlace + (myRow.rank === 2 ? 1 : 0),
+                  thirdPlace: cur.thirdPlace + (myRow.rank === 3 ? 1 : 0),
+                  matchesPlayed: cur.matchesPlayed + 1,
+                };
+                setMegaStats(nextStats);
+                saveMegaStats(nextStats);
+                if (myRow.rank <= 3) soundFX.playVictory();
+              }
               gameStateRef.current = 'GAME_OVER';
               setGameState('GAME_OVER');
             } else {
@@ -632,12 +692,52 @@ export default function App() {
     }
   }, [playerName, playerSkin, roomState]);
 
+  const handleStartInstantMega = useCallback(() => {
+    soundFX.playMenuClick();
+    setRoomError(null);
+    setShowLeaderboard(false);
+    setLocalEliminatedInMega(null);
+    setMegaStandings([]);
+    const pid = localPlayerIdRef.current || 'local-player';
+    if (!localPlayerIdRef.current) {
+      setLocalPlayerId(pid);
+      localPlayerIdRef.current = pid;
+    }
+
+    const active = settingsRef.current;
+    worldRef.current = createMegaWorld(
+      [
+        {
+          playerId: pid,
+          name: playerName.trim() || 'You',
+          skin: playerSkin,
+          ready: true,
+          isHost: true,
+          bluetoothLabel: bluetoothDevice?.name,
+        },
+      ],
+      {
+        arenaSize: active.megaSize,
+        speed: active.speed,
+        walls: active.walls,
+        map: active.map,
+        durationSec: active.megaDuration,
+        botCount: 5,
+      }
+    );
+    tickProgressRef.current = 1;
+    setMegaTimeLeft(active.megaDuration);
+    syncHudFromWorld();
+    setCountdownValue(3);
+    setGameState('COUNTDOWN');
+    soundFX.playCountdownTick(false);
+  }, [playerName, playerSkin, bluetoothDevice, syncHudFromWorld]);
+
   const handleCreateMegaRoom = useCallback(async () => {
     soundFX.playMenuClick();
     setRoomError(null);
     try {
-      await multiplayerClient.connect();
-      multiplayerClient.createRoom({
+      await multiplayerClient.createRoom({
         name: playerName.trim() || 'Host',
         skin: playerSkin,
         bluetoothLabel: bluetoothDevice?.name,
@@ -651,7 +751,7 @@ export default function App() {
         },
       });
     } catch {
-      setRoomError('Unable to reach multiplayer arena server.');
+      setRoomError('Unable to reach multiplayer arena server. Try Quick Mega (Bots)!');
     }
   }, [playerName, playerSkin, bluetoothDevice, settings]);
 
@@ -660,8 +760,7 @@ export default function App() {
       soundFX.playMenuClick();
       setRoomError(null);
       try {
-        await multiplayerClient.connect();
-        multiplayerClient.joinRoom({
+        await multiplayerClient.joinRoom({
           code,
           name: playerName.trim() || 'Viper',
           skin: playerSkin,
@@ -843,6 +942,7 @@ export default function App() {
           roomError={roomError}
           wsConnected={wsConnected}
           localEliminatedInMega={localEliminatedInMega}
+          megaStandings={megaStandings}
           onChangePlayerName={(name) => {
             setPlayerName(name);
             if (roomState) {
@@ -871,6 +971,7 @@ export default function App() {
             multiplayerClient.requestNearbyRooms();
           }}
           onCreateMegaRoom={handleCreateMegaRoom}
+          onStartInstantMega={handleStartInstantMega}
           onJoinMegaRoom={handleJoinMegaRoom}
           onLeaveMegaRoom={handleOpenMenu}
           onToggleReady={() => {

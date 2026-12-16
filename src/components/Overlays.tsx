@@ -84,12 +84,14 @@ interface OverlaysProps {
   roomError: string | null;
   wsConnected: boolean;
   localEliminatedInMega: { rank: number; reason: string } | null;
+  megaStandings: MegaStanding[];
   onChangePlayerName: (name: string) => void;
   onChangePlayerSkin: (skin: SnakeSkinId) => void;
   onPairBluetooth: () => void;
   onDisconnectBluetooth: () => void;
   onRefreshRooms: () => void;
   onCreateMegaRoom: () => void;
+  onStartInstantMega: () => void;
   onJoinMegaRoom: (code: string) => void;
   onLeaveMegaRoom: () => void;
   onToggleReady: () => void;
@@ -134,12 +136,14 @@ export const Overlays: React.FC<OverlaysProps> = ({
   roomError,
   wsConnected,
   localEliminatedInMega,
+  megaStandings,
   onChangePlayerName,
   onChangePlayerSkin,
   onPairBluetooth,
   onDisconnectBluetooth,
   onRefreshRooms,
   onCreateMegaRoom,
+  onStartInstantMega,
   onJoinMegaRoom,
   onLeaveMegaRoom,
   onToggleReady,
@@ -1032,7 +1036,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                       )}
 
                       {/* Join by Code + Nearby Rooms Radar */}
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                         <form
                           onSubmit={(e) => {
                             e.preventDefault();
@@ -1040,7 +1044,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                               onJoinMegaRoom(joinCode.trim().toUpperCase());
                             }
                           }}
-                          className="flex items-center gap-1.5 flex-1 min-w-[180px]"
+                          className="flex items-center gap-1.5 w-full sm:flex-1 min-w-0"
                         >
                           <input
                             type="text"
@@ -1049,21 +1053,21 @@ export const Overlays: React.FC<OverlaysProps> = ({
                             onChange={(e) =>
                               setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
                             }
-                            placeholder="Room Code (e.g. VIPR)"
-                            className="flex-1 px-2.5 py-1.5 bg-[#111622] border border-white/[0.12] rounded-md font-mono text-xs text-white uppercase tracking-wider focus:outline-none focus:border-amber-400"
+                            placeholder="Code (e.g. VIPR)"
+                            className="flex-1 min-w-0 w-full px-2.5 py-2 bg-[#111622] border border-white/[0.12] rounded-md font-mono text-xs text-white uppercase tracking-wider focus:outline-none focus:border-amber-400"
                           />
                           <button
                             type="submit"
-                            className="px-3 py-1.5 text-xs font-semibold bg-white/[0.1] hover:bg-white/[0.18] text-white rounded-md cursor-pointer whitespace-nowrap"
+                            className="px-3 py-2 text-xs font-semibold bg-white/[0.1] hover:bg-white/[0.18] text-white rounded-md cursor-pointer whitespace-nowrap shrink-0"
                           >
-                            Join Code
+                            Join
                           </button>
                         </form>
 
                         <button
                           type="button"
                           onClick={onRefreshRooms}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white bg-white/[0.04] border border-white/[0.08] rounded-md cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs text-slate-300 hover:text-white bg-white/[0.04] border border-white/[0.08] rounded-md cursor-pointer whitespace-nowrap shrink-0"
                           title="Scan Nearby Rooms"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
@@ -1139,14 +1143,24 @@ export const Overlays: React.FC<OverlaysProps> = ({
                 </div>
 
                 {settings.mode === 'MEGA' ? (
-                  <button
-                    type="button"
-                    onClick={onCreateMegaRoom}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ml-auto"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Host Mega Arena</span>
-                  </button>
+                  <div className="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 ml-auto">
+                    <button
+                      type="button"
+                      onClick={onStartInstantMega}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white/[0.08] hover:bg-white/[0.14] text-white border border-white/[0.12] font-display font-semibold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      <span>Quick Mega (Bots)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onCreateMegaRoom}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Host Online Room</span>
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -1241,11 +1255,15 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (gameState === 'GAME_OVER') {
     if (settings.mode === 'MEGA') {
-      const standings: MegaStanding[] = roomState?.standings ?? [];
+      const standings: MegaStanding[] =
+        roomState?.standings && roomState.standings.length > 0
+          ? roomState.standings
+          : megaStandings;
       const first = standings[0];
       const second = standings[1];
       const third = standings[2];
-      const isHost = roomState?.hostId === localPlayerId;
+      const isOnlineRoom = Boolean(roomState);
+      const isHost = !isOnlineRoom || roomState?.hostId === localPlayerId;
       const myStanding = standings.find((s) => s.playerId === localPlayerId);
 
       return (
@@ -1353,7 +1371,16 @@ export const Overlays: React.FC<OverlaysProps> = ({
             </div>
 
             <div className="mt-5 flex flex-wrap items-center gap-2.5">
-              {isHost ? (
+              {!isOnlineRoom ? (
+                <button
+                  type="button"
+                  onClick={onStartInstantMega}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Play Again</span>
+                </button>
+              ) : isHost ? (
                 <button
                   type="button"
                   onClick={onReturnToLobby}

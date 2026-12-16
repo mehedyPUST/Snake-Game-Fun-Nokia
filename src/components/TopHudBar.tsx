@@ -176,6 +176,22 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             />
           </div>
         </div>
+      ) : gameState === 'TITLE_MENU' || gameState === 'LOBBY' ? (
+        <div className="flex items-center gap-2 sm:gap-4 text-xs sm:text-sm min-w-0">
+          <span className="font-display font-bold text-amber-300 whitespace-nowrap">
+            Mega Royale
+          </span>
+          <span className="opacity-30 hidden sm:inline" aria-hidden="true">·</span>
+          <span className="font-mono text-xs opacity-80 hidden sm:inline whitespace-nowrap">
+            {megaRoomCode
+              ? `Room ${megaRoomCode}`
+              : settings.megaSize === 'LARGE'
+              ? '76×52 Arena'
+              : settings.megaSize === 'MASSIVE'
+              ? '104×72 Arena'
+              : '132×90 Arena'}
+          </span>
+        </div>
       ) : (
         <div className="flex items-center gap-2.5 sm:gap-4 text-xs sm:text-sm min-w-0">
           {megaRoomCode && (
