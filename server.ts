@@ -224,6 +224,7 @@ function scheduleServerTick(room: RoomInstance) {
       map: room.config.map,
       matchTarget: 1,
       theme: 'NOKIA_CLASSIC',
+      fruit: room.config.fruit || 'APPLE',
       megaSize: room.config.arenaSize,
       megaDuration: room.config.durationSec,
       powerUpsEnabled: room.config.powerUpsEnabled ?? true,
@@ -375,10 +376,11 @@ function handleClientMessage(
       durationSec: incomingCfg.durationSec || 120,
       botCount:
         typeof incomingCfg.botCount === 'number'
-          ? Math.max(0, Math.min(6, incomingCfg.botCount))
+          ? Math.max(0, Math.min(7, incomingCfg.botCount))
           : 3,
       powerUpsEnabled:
         typeof incomingCfg.powerUpsEnabled === 'boolean' ? incomingCfg.powerUpsEnabled : true,
+      fruit: incomingCfg.fruit || 'APPLE',
     };
 
     const room: RoomInstance = {
@@ -421,6 +423,22 @@ function handleClientMessage(
       sendToSession(session, { type: 'error', message: error });
       return { error };
     }
+
+    const existing = room.participants.find((p) => p.playerId === playerId);
+    if (existing) {
+      session.roomCode = code;
+      sendToSession(session, { type: 'room:state', room: toLobbyState(room) });
+      if (room.world) {
+        sendToSession(session, {
+          type: 'world:state',
+          world: serializeWorldForClient(room.world, true),
+          remainingSeconds: room.remainingSeconds,
+          tickEvents: { ate: false, golden: false, crashed: false },
+        });
+      }
+      return { room: toLobbyState(room) };
+    }
+
     if (room.status !== 'LOBBY') {
       const error = `Room ${code} is already in a match.`;
       sendToSession(session, { type: 'error', message: error });
@@ -435,7 +453,7 @@ function handleClientMessage(
     removePlayerFromRoom(session);
     const name = String(msg.name || `Viper ${room.participants.length + 1}`)
       .trim()
-      .slice(0, 14);
+      .slice(0, 14) || `Viper ${room.participants.length + 1}`;
     const skin = (msg.skin as SnakeSkinId) || 'AZURE';
     const customization = msg.customization as SnakeCustomization | undefined;
     const bluetoothLabel = msg.bluetoothLabel
@@ -483,7 +501,7 @@ function handleClientMessage(
       ? String(msg.bluetoothLabel).slice(0, 28)
       : undefined;
     broadcastRoomState(room);
-    return {};
+    return { room: toLobbyState(room) };
   }
 
   if (type === 'toggle_ready') {
@@ -492,11 +510,11 @@ function handleClientMessage(
       participant.ready = !participant.ready;
       broadcastRoomState(room);
     }
-    return {};
+    return { room: toLobbyState(room) };
   }
 
   if (type === 'update_config') {
-    if (room.hostId !== playerId || room.status !== 'LOBBY') return {};
+    if (room.hostId !== playerId || room.status !== 'LOBBY') return { room: toLobbyState(room) };
     const patch = (msg.config || {}) as Partial<RoomConfig>;
     room.config = {
       ...room.config,
@@ -509,7 +527,7 @@ function handleClientMessage(
     room.remainingSeconds = room.config.durationSec;
     broadcastRoomState(room);
     broadcastNearbyRooms();
-    return {};
+    return { room: toLobbyState(room) };
   }
 
   if (type === 'start_match') {
@@ -522,7 +540,7 @@ function handleClientMessage(
       return { error };
     }
     startCountdown(room);
-    return {};
+    return { room: toLobbyState(room) };
   }
 
   if (type === 'return_to_lobby') {
@@ -534,7 +552,7 @@ function handleClientMessage(
     room.remainingSeconds = room.config.durationSec;
     broadcastRoomState(room);
     broadcastNearbyRooms();
-    return {};
+    return { room: toLobbyState(room) };
   }
 
   if (type === 'turn') {
@@ -674,12 +692,56 @@ async function bootstrap() {
     socket.destroy();
   });
 
-  wss.on('connection', (ws) => {
-    const session = getOrCreateSession();
+  wss.on('connection', (ws, request) => {
+    let requestedId: string | undefined;
+    try {
+      const url = new URL(request.url || '/', 'http://localhost');
+      const pid = url.searchParams.get('playerId');
+      if (pid) requestedId = pid;
+    } catch {
+      // Ignore malformed query string
+    }
+
+    const session = getOrCreateSession(requestedId);
+    const previousWs = session.ws;
     session.ws = ws;
+    if (previousWs && previousWs !== ws && previousWs.readyState === WebSocket.OPEN) {
+      try {
+        previousWs.close();
+      } catch {
+        // Ignore old socket close errors
+      }
+    }
 
     sendToSession(session, { type: 'welcome', playerId: session.playerId });
     sendToSession(session, { type: 'nearby:rooms', rooms: getNearbyRooms() });
+
+    if (session.roomCode) {
+      const room = rooms.get(session.roomCode);
+      if (room) {
+        sendToSession(session, { type: 'room:state', room: toLobbyState(room) });
+        if (room.world) {
+          sendToSession(session, {
+            type: 'world:state',
+            world: serializeWorldForClient(room.world, true),
+            remainingSeconds: room.remainingSeconds,
+            tickEvents: { ate: false, golden: false, crashed: false },
+          });
+        }
+      } else {
+        session.roomCode = null;
+      }
+    }
+
+    const heartbeat = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.ping();
+        } catch {
+          // Ignore ping errors
+        }
+      }
+    }, 20000);
 
     ws.on('message', (raw) => {
       let msg: Record<string, unknown>;
@@ -692,6 +754,7 @@ async function bootstrap() {
     });
 
     ws.on('close', () => {
+      clearInterval(heartbeat);
       if (session.ws === ws) {
         session.ws = null;
         scheduleSessionCleanup(session);

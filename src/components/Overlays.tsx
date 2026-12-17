@@ -31,6 +31,7 @@ import {
   Direction,
   DisplayTheme,
   DuelStats,
+  FruitType,
   GameMode,
   GameSettings,
   GameState,
@@ -53,7 +54,8 @@ import {
   SpeedPreset,
   WallMode,
 } from '../types/game';
-import { SNAKE_SKIN_ORDER } from '../engine/snakeEngine';
+import { FRUIT_ORDER, SNAKE_SKIN_ORDER } from '../engine/snakeEngine';
+import type { ConnectionPhase } from '../utils/multiplayerClient';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SnakePreviewCanvas } from './SnakePreviewCanvas';
 import heroArenaImg from '../assets/images/ultra_viper_arena_1797426749040.jpg';
@@ -62,6 +64,151 @@ const HERO_IMAGE_URL = heroArenaImg;
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/80';
+
+const FRUIT_META: Record<FruitType, { label: string }> = {
+  APPLE: { label: 'Apple' },
+  CHERRY: { label: 'Cherry' },
+  STRAWBERRY: { label: 'Berry' },
+  BANANA: { label: 'Banana' },
+  WATERMELON: { label: 'Melon' },
+  GRAPES: { label: 'Grapes' },
+  PINEAPPLE: { label: 'Pine' },
+  MIXED: { label: 'Mixed' },
+};
+
+const FruitBadgeIcon: React.FC<{ fruit: FruitType; className?: string }> = ({
+  fruit,
+  className = 'w-3.5 h-3.5 shrink-0',
+}) => {
+  switch (fruit) {
+    case 'APPLE':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path d="M12 6c0-2 1.5-3.5 3.5-3.5-.3 2-1.5 3.5-3.5 3.5z" fill="#4ADE80" />
+          <path d="M12 6v2" stroke="#92400E" strokeWidth="2" strokeLinecap="round" />
+          <path
+            d="M12 7.5c-3.8 0-6.5 2.7-6.5 6.3 0 4 2.7 7.2 5.3 7.2.7 0 1-.4 1.2-.4s.5.4 1.2.4c2.6 0 5.3-3.2 5.3-7.2 0-3.6-2.7-6.3-6.5-6.3z"
+            fill="#EF4444"
+          />
+          <circle cx="9.2" cy="11.5" r="1.4" fill="#FCA5A5" opacity="0.7" />
+        </svg>
+      );
+    case 'CHERRY':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path
+            d="M8.5 14c1-4 2.5-7 5.5-9.5M16 14.5c-.2-3.8-.8-7-2-10"
+            stroke="#4ADE80"
+            strokeWidth="1.8"
+            fill="none"
+            strokeLinecap="round"
+          />
+          <circle cx="8" cy="16.5" r="4.2" fill="#E11D48" />
+          <circle cx="16.2" cy="17.2" r="4.2" fill="#BE123C" />
+          <circle cx="6.8" cy="15" r="1.1" fill="#FDA4AF" />
+          <circle cx="15" cy="15.7" r="1.1" fill="#FDA4AF" />
+        </svg>
+      );
+    case 'STRAWBERRY':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path d="M8 6.5l4-2.5 4 2.5-2 1.8h-4z" fill="#4ADE80" />
+          <path
+            d="M12 20.5c-4 0-6.5-4.8-6.5-9 0-3 2.5-4.8 6.5-4.8s6.5 1.8 6.5 4.8c0 4.2-2.5 9-6.5 9z"
+            fill="#FB7185"
+          />
+          <circle cx="9.5" cy="11" r="0.8" fill="#FEF08A" />
+          <circle cx="14.5" cy="11" r="0.8" fill="#FEF08A" />
+          <circle cx="12" cy="14" r="0.8" fill="#FEF08A" />
+          <circle cx="10" cy="16.5" r="0.8" fill="#FEF08A" />
+          <circle cx="14" cy="16.5" r="0.8" fill="#FEF08A" />
+        </svg>
+      );
+    case 'BANANA':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path
+            d="M18.5 4.5c1 4.8-1 10.5-6.2 13.5-3.2 1.8-6.5 1.6-8.3.4 2.8-.8 5.8-2.5 8-5.4 2.2-2.9 3.6-6.2 3.8-8.8z"
+            fill="#FACC15"
+            stroke="#CA8A04"
+            strokeWidth="1"
+            strokeLinejoin="round"
+          />
+          <path d="M17.2 4.2l1.6.5" stroke="#78350F" strokeWidth="1.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'WATERMELON':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path d="M3.5 9.5a8.5 8.5 0 0 0 17 0z" fill="#16A34A" />
+          <path d="M5.3 9.5a6.7 6.7 0 0 0 13.4 0z" fill="#F43F5E" />
+          <circle cx="9.2" cy="12" r="0.7" fill="#111827" />
+          <circle cx="12" cy="13.6" r="0.7" fill="#111827" />
+          <circle cx="14.8" cy="12" r="0.7" fill="#111827" />
+        </svg>
+      );
+    case 'GRAPES':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path d="M12 4v3" stroke="#4ADE80" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="9" cy="10" r="2.7" fill="#A855F7" />
+          <circle cx="15" cy="10" r="2.7" fill="#9333EA" />
+          <circle cx="12" cy="12.2" r="2.7" fill="#C084FC" />
+          <circle cx="9.5" cy="15" r="2.6" fill="#9333EA" />
+          <circle cx="14.5" cy="15" r="2.6" fill="#7E22CE" />
+          <circle cx="12" cy="18" r="2.6" fill="#A855F7" />
+        </svg>
+      );
+    case 'PINEAPPLE':
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <path d="M12 3l-2.2 4.5h4.4zM8.5 4.2l1.6 3.8h2zM15.5 4.2L13.9 8h-2z" fill="#22C55E" />
+          <rect x="6.5" y="7.5" width="11" height="13" rx="5" fill="#F59E0B" />
+          <path
+            d="M8 10.5l8 6M16 10.5l-8 6"
+            stroke="#B45309"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case 'MIXED':
+    default:
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+          <circle cx="8" cy="9" r="3.4" fill="#EF4444" />
+          <circle cx="16" cy="9.5" r="3.4" fill="#FACC15" />
+          <circle cx="12" cy="15.8" r="3.6" fill="#A855F7" />
+          <circle cx="16.5" cy="16" r="2.4" fill="#22C55E" />
+        </svg>
+      );
+  }
+};
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below for restricted iframe contexts
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 const SKIN_SWATCH: Record<SnakeSkinId, { bg: string; label: string }> = {
   LIME: { bg: 'bg-[#7CD113]', label: 'Lime' },
@@ -136,7 +283,9 @@ interface OverlaysProps {
   roomState: RoomLobbyState | null;
   nearbyRooms: NearbyRoomSummary[];
   roomError: string | null;
+  roomBusy: boolean;
   wsConnected: boolean;
+  connectionPhase: ConnectionPhase;
   isOnline: boolean;
   localEliminatedInMega: { rank: number; reason: string } | null;
   megaStandings: MegaStanding[];
@@ -147,6 +296,7 @@ interface OverlaysProps {
   onPairBluetooth: () => void;
   onDisconnectBluetooth: () => void;
   onRefreshRooms: () => void;
+  onReconnectMultiplayer: () => void;
   onCreateMegaRoom: () => void;
   onStartInstantMega: () => void;
   onJoinMegaRoom: (code: string) => void;
@@ -250,21 +400,49 @@ const DPadCluster: React.FC<{
         onContextMenu={(e) => e.preventDefault()}
         className="flex flex-col items-center gap-1 touch-none select-none p-1 rounded-2xl bg-[#0B0E16]/35 border border-white/[0.06]"
       >
-        <button type="button" aria-label="Turn Up" className={btnCls('UP')}>
+        <button
+          type="button"
+          aria-label="Turn Up"
+          onClick={(e) => {
+            if (e.detail === 0) emitDir('UP');
+          }}
+          className={btnCls('UP')}
+        >
           <ArrowUp className="w-5 h-5" />
         </button>
         <div className="flex items-center gap-1">
-          <button type="button" aria-label="Turn Left" className={btnCls('LEFT')}>
+          <button
+            type="button"
+            aria-label="Turn Left"
+            onClick={(e) => {
+              if (e.detail === 0) emitDir('LEFT');
+            }}
+            className={btnCls('LEFT')}
+          >
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="w-[52px] h-[52px] sm:w-14 sm:h-14 rounded-xl bg-black/25 border border-white/[0.06] flex items-center justify-center">
             <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
           </div>
-          <button type="button" aria-label="Turn Right" className={btnCls('RIGHT')}>
+          <button
+            type="button"
+            aria-label="Turn Right"
+            onClick={(e) => {
+              if (e.detail === 0) emitDir('RIGHT');
+            }}
+            className={btnCls('RIGHT')}
+          >
             <ArrowRight className="w-5 h-5" />
           </button>
         </div>
-        <button type="button" aria-label="Turn Down" className={btnCls('DOWN')}>
+        <button
+          type="button"
+          aria-label="Turn Down"
+          onClick={(e) => {
+            if (e.detail === 0) emitDir('DOWN');
+          }}
+          className={btnCls('DOWN')}
+        >
           <ArrowDown className="w-5 h-5" />
         </button>
       </div>
@@ -299,7 +477,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
   roomState,
   nearbyRooms,
   roomError,
+  roomBusy,
   wsConnected,
+  connectionPhase,
   isOnline,
   localEliminatedInMega,
   megaStandings,
@@ -310,6 +490,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
   onPairBluetooth,
   onDisconnectBluetooth,
   onRefreshRooms,
+  onReconnectMultiplayer,
   onCreateMegaRoom,
   onStartInstantMega,
   onJoinMegaRoom,
@@ -345,9 +526,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   const handleCopyInvite = (code: string) => {
     const url = `${window.location.origin}/?room=${code}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopiedCode(true);
-    window.setTimeout(() => setCopiedCode(false), 1800);
+    copyTextToClipboard(url).then((ok) => {
+      if (ok) {
+        setCopiedCode(true);
+        window.setTimeout(() => setCopiedCode(false), 1800);
+      }
+    });
   };
 
   const handleRefreshNearby = () => {
@@ -520,9 +704,13 @@ export const Overlays: React.FC<OverlaysProps> = ({
         </div>
         <p className="mt-3 text-xs sm:text-sm font-medium text-white bg-[#0B0E16]/85 backdrop-blur-sm px-4 py-2 rounded-lg border border-white/[0.12] text-center max-w-md">
           {settings.mode === '2P'
-            ? 'Swipe Left / Right Half or Use W A S D & Arrows'
+            ? controlScheme === 'DPAD'
+              ? 'Tap On-Screen D-Pads or Use W A S D & Arrows'
+              : 'Swipe Left / Right Half or Use W A S D & Arrows'
             : settings.mode === 'MEGA'
             ? 'Massive Arena · Survive & Outscore Rivals for 1st, 2nd, 3rd'
+            : controlScheme === 'DPAD'
+            ? 'Use On-Screen D-Pad or Arrow Keys / W A S D'
             : 'Swipe Anywhere or Use Arrow Keys / W A S D'}
         </p>
       </div>
@@ -533,6 +721,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
     const isHost = roomState.hostId === localPlayerId;
     const localParticipant = roomState.participants.find((p) => p.playerId === localPlayerId);
     const totalContenders = roomState.participants.length + roomState.config.botCount;
+    const canLaunchMatch = totalContenders >= 2;
+    const activeFruit: FruitType = roomState.config.fruit || 'APPLE';
     const dimsLabel =
       roomState.config.arenaSize === 'LARGE'
         ? '76 × 52'
@@ -550,9 +740,14 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   <h2 className="font-display text-xl sm:text-2xl font-bold text-white">
                     Mega Royale Lobby
                   </h2>
-                  <span className="font-mono text-sm font-bold tracking-widest text-amber-300 bg-amber-400/12 border border-amber-400/30 px-2.5 py-0.5 rounded-md tabular-nums">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyInvite(roomState.code)}
+                    title="Click to copy invite link"
+                    className={`font-mono text-sm font-bold tracking-widest text-amber-300 bg-amber-400/12 hover:bg-amber-400/20 border border-amber-400/30 px-2.5 py-0.5 rounded-md tabular-nums cursor-pointer transition-colors ${FOCUS_RING}`}
+                  >
                     {roomState.code}
-                  </span>
+                  </button>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
                   Arena {dimsLabel} cells · {totalContenders} Contenders · Compete for 1st, 2nd & 3rd Podium
@@ -772,8 +967,8 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
                   <div>
                     <div className="text-xs font-medium text-slate-300 mb-1.5">AI Bot Rivals</div>
-                    <div className="grid grid-cols-4 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
-                      {[0, 2, 4, 6].map((cnt) => (
+                    <div className="grid grid-cols-5 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                      {[0, 2, 3, 4, 6].map((cnt) => (
                         <button
                           key={cnt}
                           type="button"
@@ -847,29 +1042,118 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-auto pt-2 flex items-center gap-2.5">
-                  {!isHost ? (
-                    <button
-                      type="button"
-                      onClick={onToggleReady}
-                      className={`w-full min-h-[44px] py-2.5 font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
-                        localParticipant?.ready
-                          ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
-                          : 'bg-amber-400 hover:bg-amber-300 text-[#080A0F]'
-                      }`}
-                    >
-                      {localParticipant?.ready ? 'Ready · Waiting for Host' : 'Mark Ready'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={onStartMegaMatch}
-                      className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
-                    >
-                      <Play className="w-4 h-4 fill-current" />
-                      <span>Launch Mega Match</span>
-                    </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <div className="text-xs font-medium text-slate-300 mb-1.5">Arena Layout</div>
+                    <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                      {(
+                        [
+                          { id: 'OPEN', label: 'Open' },
+                          { id: 'PILLARS', label: 'Pillars' },
+                          { id: 'PORTALS', label: 'Portals' },
+                        ] as { id: ArenaMap; label: string }[]
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() => onUpdateRoomConfig({ map: m.id })}
+                          className={`min-h-[34px] py-1.5 text-xs rounded-md transition-colors cursor-pointer disabled:cursor-default ${FOCUS_RING} ${
+                            roomState.config.map === m.id
+                              ? 'bg-white/[0.14] text-white'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs font-medium text-slate-300 mb-1.5">Power-Ups</div>
+                    <div className="grid grid-cols-2 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                      <button
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => onUpdateRoomConfig({ powerUpsEnabled: true })}
+                        className={`min-h-[34px] py-1.5 text-xs rounded-md transition-colors cursor-pointer disabled:cursor-default ${FOCUS_RING} ${
+                          roomState.config.powerUpsEnabled
+                            ? 'bg-amber-400/20 text-amber-200'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Enabled
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => onUpdateRoomConfig({ powerUpsEnabled: false })}
+                        className={`min-h-[34px] py-1.5 text-xs rounded-md transition-colors cursor-pointer disabled:cursor-default ${FOCUS_RING} ${
+                          !roomState.config.powerUpsEnabled
+                            ? 'bg-white/[0.14] text-white'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Classic
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-xs font-medium text-slate-300 mb-1.5">Arena Fruit</div>
+                  <div className="grid grid-cols-4 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                    {FRUIT_ORDER.map((fruit) => (
+                      <button
+                        key={fruit}
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => onUpdateRoomConfig({ fruit })}
+                        className={`flex items-center justify-center gap-1 min-h-[34px] px-1.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer disabled:cursor-default whitespace-nowrap ${FOCUS_RING} ${
+                          activeFruit === fruit
+                            ? 'bg-white/[0.16] text-white'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <FruitBadgeIcon fruit={fruit} className="w-3.5 h-3.5 shrink-0" />
+                        <span>{FRUIT_META[fruit].label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-auto pt-2 flex flex-col gap-2">
+                  {!canLaunchMatch && isHost && (
+                    <div className="text-[11px] text-amber-300/90 text-center">
+                      Add at least 1 AI Bot Rival or wait for another player to launch.
+                    </div>
                   )}
+                  <div className="flex items-center gap-2.5">
+                    {!isHost ? (
+                      <button
+                        type="button"
+                        onClick={onToggleReady}
+                        className={`w-full min-h-[44px] py-2.5 font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
+                          localParticipant?.ready
+                            ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                            : 'bg-amber-400 hover:bg-amber-300 text-[#080A0F]'
+                        }`}
+                      >
+                        {localParticipant?.ready ? 'Ready · Waiting for Host' : 'Mark Ready'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!canLaunchMatch}
+                        onClick={onStartMegaMatch}
+                        className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 py-2.5 bg-amber-400 hover:bg-amber-300 disabled:bg-white/[0.08] disabled:text-slate-500 disabled:cursor-not-allowed text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>Launch Mega Match</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1039,7 +1323,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('MULTIPLAYER')}
+                      onClick={() => {
+                        if (settings.mode !== 'MEGA') {
+                          onChangeSettings({ mode: 'MEGA' });
+                        }
+                        setActiveTab('MULTIPLAYER');
+                      }}
                       className={`inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
                         activeTab === 'MULTIPLAYER'
                           ? 'bg-white/[0.14] text-white'
@@ -1170,6 +1459,29 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         </div>
                       </div>
 
+                      <div>
+                        <div className="text-xs font-medium text-slate-300 mb-1.5">
+                          Arena Fruit
+                        </div>
+                        <div className="grid grid-cols-4 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                          {FRUIT_ORDER.map((fruit) => (
+                            <button
+                              key={fruit}
+                              type="button"
+                              onClick={() => onChangeSettings({ fruit })}
+                              className={`flex items-center justify-center gap-1.5 min-h-[36px] px-1.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
+                                (settings.fruit || 'APPLE') === fruit
+                                  ? 'bg-white/[0.14] text-white'
+                                  : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              <FruitBadgeIcon fruit={fruit} className="w-3.5 h-3.5 shrink-0" />
+                              <span>{FRUIT_META[fruit].label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <div>
                           <div className="text-xs font-medium text-slate-300 mb-1.5">
@@ -1267,20 +1579,20 @@ export const Overlays: React.FC<OverlaysProps> = ({
                               Player 2 Color
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
-                              {SNAKE_SKIN_ORDER.slice(0, 6).map((skin) => (
+                              {SNAKE_SKIN_ORDER.map((skin) => (
                                 <button
                                   key={skin}
                                   type="button"
                                   onClick={() => onChangeSettings({ p2Skin: skin })}
                                   aria-label={`Select Player 2 ${SKIN_SWATCH[skin].label} color`}
-                                  className={`w-8 h-8 rounded-lg flex items-center justify-center border transition-all cursor-pointer ${FOCUS_RING} ${
+                                  className={`w-7 h-7 rounded-lg flex items-center justify-center border transition-all cursor-pointer ${FOCUS_RING} ${
                                     p2ResolvedSkin === skin
                                       ? 'border-white bg-white/[0.16] scale-105'
                                       : 'border-white/[0.1] bg-black/35 hover:border-white/30'
                                   }`}
                                   title={SKIN_SWATCH[skin].label}
                                 >
-                                  <span className={`w-4 h-4 rounded-xs ${SKIN_SWATCH[skin].bg}`} />
+                                  <span className={`w-3.5 h-3.5 rounded-xs ${SKIN_SWATCH[skin].bg}`} />
                                 </button>
                               ))}
                             </div>
@@ -1296,7 +1608,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                             aria-hidden="true"
                           />
                           <div className="text-xs text-slate-300 truncate">
-                            <strong className="text-white">{playerName || 'Viper'}</strong> ·{' '}
+                            <strong className="text-white">{playerName.trim() || 'Viper'}</strong> ·{' '}
                             {activeSkinInfo.label} ·{' '}
                             {PATTERN_OPTIONS.find((p) => p.id === playerCustomization.pattern)?.label}{' '}
                             · {HEAD_OPTIONS.find((h) => h.id === playerCustomization.headStyle)?.label}
@@ -1537,13 +1849,29 @@ export const Overlays: React.FC<OverlaysProps> = ({
                             <span className="text-xs font-semibold text-white truncate">
                               Bluetooth & Nearby Room Link
                             </span>
-                            <span className="text-[11px] text-slate-400 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 whitespace-nowrap">
                               ·{' '}
-                              {!isOnline
-                                ? 'Offline · Bots Ready'
-                                : wsConnected
-                                ? 'Arena Online'
-                                : 'Connecting...'}
+                              {!isOnline ? (
+                                'Offline · Bots Ready'
+                              ) : wsConnected || connectionPhase === 'connected' ? (
+                                <>
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                                  <span className="text-emerald-300">Arena Online</span>
+                                </>
+                              ) : connectionPhase === 'connecting' || connectionPhase === 'idle' ? (
+                                'Connecting...'
+                              ) : (
+                                <>
+                                  <span className="text-rose-300">Connection Lost</span>
+                                  <button
+                                    type="button"
+                                    onClick={onReconnectMultiplayer}
+                                    className={`px-1.5 py-0.5 text-[10px] font-semibold bg-white/[0.08] hover:bg-white/[0.16] text-amber-300 rounded cursor-pointer ${FOCUS_RING}`}
+                                  >
+                                    Retry
+                                  </button>
+                                </>
+                              )}
                             </span>
                           </div>
 
@@ -1578,7 +1906,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                           <form
                             onSubmit={(e) => {
                               e.preventDefault();
-                              if (canJoinCode) {
+                              if (canJoinCode && !roomBusy) {
                                 onJoinMegaRoom(joinCode.trim().toUpperCase());
                               }
                             }}
@@ -1596,10 +1924,10 @@ export const Overlays: React.FC<OverlaysProps> = ({
                             />
                             <button
                               type="submit"
-                              disabled={!canJoinCode}
+                              disabled={!canJoinCode || roomBusy || !isOnline}
                               className={`min-h-[38px] px-3.5 py-2 text-xs font-semibold bg-white/[0.12] hover:bg-white/[0.2] disabled:bg-white/[0.04] disabled:text-slate-500 disabled:cursor-not-allowed text-white rounded-lg cursor-pointer whitespace-nowrap shrink-0 transition-colors ${FOCUS_RING}`}
                             >
-                              Join
+                              {roomBusy ? 'Joining...' : 'Join'}
                             </button>
                           </form>
 
@@ -1634,7 +1962,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                                 </div>
                                 <button
                                   type="button"
-                                  disabled={r.status !== 'LOBBY'}
+                                  disabled={r.status !== 'LOBBY' || roomBusy || !isOnline}
                                   onClick={() => onJoinMegaRoom(r.code)}
                                   className={`min-h-[30px] px-3 py-1 text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-400/30 rounded-md cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${FOCUS_RING}`}
                                 >
@@ -1651,7 +1979,11 @@ export const Overlays: React.FC<OverlaysProps> = ({
                           )
                         )}
 
-                        {roomError && <div className="text-[11px] text-rose-300">{roomError}</div>}
+                        {roomError && (
+                          <div className="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-400/25 rounded-lg px-2.5 py-1.5">
+                            {roomError}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1661,10 +1993,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     {settings.mode === '2P' ? (
                       <>
                         <span>
-                          <strong className="text-lime-400">P1</strong> Swipe Left or W A S D
+                          <strong className="text-lime-400">P1</strong>{' '}
+                          {controlScheme === 'DPAD' ? 'Left D-Pad or W A S D' : 'Swipe Left or W A S D'}
                         </span>
                         <span>
-                          <strong className="text-sky-400">P2</strong> Swipe Right or Arrows
+                          <strong className="text-sky-400">P2</strong>{' '}
+                          {controlScheme === 'DPAD' ? 'Right D-Pad or Arrows' : 'Swipe Right or Arrows'}
                         </span>
                       </>
                     ) : settings.mode === 'MEGA' ? (
@@ -1703,7 +2037,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                       </button>
                       <button
                         type="button"
-                        disabled={!isOnline}
+                        disabled={!isOnline || roomBusy}
                         onClick={onCreateMegaRoom}
                         className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-amber-400 hover:bg-amber-300 disabled:bg-white/[0.06] disabled:text-slate-500 disabled:cursor-not-allowed text-[#080A0F] font-display font-bold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
                         title={
@@ -1713,7 +2047,13 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         }
                       >
                         <Plus className="w-4 h-4" />
-                        <span>{isOnline ? 'Host Online Room' : 'Host Online (Offline)'}</span>
+                        <span>
+                          {!isOnline
+                            ? 'Host Online (Offline)'
+                            : roomBusy
+                            ? 'Creating Room...'
+                            : 'Host Online Room'}
+                        </span>
                       </button>
                     </div>
                   ) : (
@@ -1737,32 +2077,34 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
   if (gameState === 'PAUSED') {
     return (
-      <div className="absolute inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-xs bg-[#0F1420]/96 border border-white/[0.11] rounded-2xl p-5 text-center shadow-2xl">
-          <h2 className="font-display text-xl font-bold text-white">Game Paused</h2>
-          <p className="text-xs text-slate-400 mt-1">Press Space or P to resume</p>
-          <div className="mt-5 flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={onResume}
-              className={`w-full min-h-[42px] py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer ${FOCUS_RING}`}
-            >
-              Resume
-            </button>
-            <button
-              type="button"
-              onClick={onRestart}
-              className={`w-full min-h-[40px] py-2 bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/[0.08] text-sm rounded-lg transition-colors cursor-pointer ${FOCUS_RING}`}
-            >
-              Restart
-            </button>
-            <button
-              type="button"
-              onClick={onMainMenu}
-              className={`w-full min-h-[40px] py-2 bg-transparent hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 text-sm rounded-lg transition-colors cursor-pointer ${FOCUS_RING}`}
-            >
-              Main Menu
-            </button>
+      <div className="absolute inset-0 bg-black/65 backdrop-blur-sm z-10 overflow-y-auto overscroll-contain">
+        <div className="min-h-full w-full flex items-center justify-center p-4">
+          <div className="w-full max-w-xs bg-[#0F1420]/96 border border-white/[0.11] rounded-2xl p-5 text-center shadow-2xl">
+            <h2 className="font-display text-xl font-bold text-white">Game Paused</h2>
+            <p className="text-xs text-slate-400 mt-1">Press Space or P to resume</p>
+            <div className="mt-5 flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={onResume}
+                className={`w-full min-h-[42px] py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer ${FOCUS_RING}`}
+              >
+                Resume
+              </button>
+              <button
+                type="button"
+                onClick={onRestart}
+                className={`w-full min-h-[40px] py-2 bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/[0.08] text-sm rounded-lg transition-colors cursor-pointer ${FOCUS_RING}`}
+              >
+                Restart
+              </button>
+              <button
+                type="button"
+                onClick={onMainMenu}
+                className={`w-full min-h-[40px] py-2 bg-transparent hover:bg-white/[0.05] text-slate-400 hover:text-slate-200 text-sm rounded-lg transition-colors cursor-pointer ${FOCUS_RING}`}
+              >
+                Main Menu
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1784,26 +2126,28 @@ export const Overlays: React.FC<OverlaysProps> = ({
         : 'text-slate-200';
 
     return (
-      <div className="absolute inset-0 bg-black/68 backdrop-blur-sm flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-sm bg-[#0F1420]/96 border border-white/[0.11] rounded-2xl p-5 text-center shadow-2xl">
-          <h2 className={`font-display text-xl font-bold ${accent}`}>{headline}</h2>
-          <p className="text-xs text-slate-300 mt-1.5">{roundOutcome.reason}</p>
+      <div className="absolute inset-0 bg-black/68 backdrop-blur-sm z-10 overflow-y-auto overscroll-contain">
+        <div className="min-h-full w-full flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#0F1420]/96 border border-white/[0.11] rounded-2xl p-5 text-center shadow-2xl">
+            <h2 className={`font-display text-xl font-bold ${accent}`}>{headline}</h2>
+            <p className="text-xs text-slate-300 mt-1.5">{roundOutcome.reason}</p>
 
-          <div className="mt-4 py-3 px-4 bg-black/35 border border-white/[0.07] rounded-xl flex items-center justify-center gap-6 font-display text-2xl font-bold tabular-nums">
-            <span className="text-amber-400">{p1RoundWins}</span>
-            <span className="text-slate-500 text-sm">—</span>
-            <span className="text-sky-400">{p2RoundWins}</span>
+            <div className="mt-4 py-3 px-4 bg-black/35 border border-white/[0.07] rounded-xl flex items-center justify-center gap-6 font-display text-2xl font-bold tabular-nums">
+              <span className="text-amber-400">{p1RoundWins}</span>
+              <span className="text-slate-500 text-sm">—</span>
+              <span className="text-sky-400">{p2RoundWins}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={onNextRound}
+              className={`mt-5 w-full min-h-[42px] inline-flex items-center justify-center gap-2 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer ${FOCUS_RING}`}
+            >
+              <span>Next Round</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <p className="text-[11px] font-mono text-slate-400 mt-2">Press Space or Enter</p>
           </div>
-
-          <button
-            type="button"
-            onClick={onNextRound}
-            className={`mt-5 w-full min-h-[42px] inline-flex items-center justify-center gap-2 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer ${FOCUS_RING}`}
-          >
-            <span>Next Round</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-          <p className="text-[11px] font-mono text-slate-400 mt-2">Press Space or Enter</p>
         </div>
       </div>
     );
@@ -1911,7 +2255,9 @@ export const Overlays: React.FC<OverlaysProps> = ({
                         #{s.rank}
                       </span>
                       <span
-                        className={`w-2.5 h-2.5 rounded-xs shrink-0 ${SKIN_SWATCH[s.skin]?.bg}`}
+                        className={`w-2.5 h-2.5 rounded-xs shrink-0 ${
+                          SKIN_SWATCH[s.skin]?.bg || 'bg-lime-400'
+                        }`}
                       />
                       <span className="font-medium text-white truncate">{s.name}</span>
                       {s.isBot && (
@@ -1966,87 +2312,89 @@ export const Overlays: React.FC<OverlaysProps> = ({
 
     if (settings.mode === '1P') {
       return (
-        <div className="absolute inset-0 bg-black/68 backdrop-blur-sm flex items-center justify-center p-4 z-10">
-          <div className="w-full max-w-sm bg-[#0F1420]/96 border border-white/[0.11] rounded-2xl p-5 text-center shadow-2xl">
-            <h2 className="font-display text-2xl font-bold text-rose-400">Run Ended</h2>
-            <p className="text-xs text-slate-400 mt-1">{roundOutcome.reason}</p>
+        <div className="absolute inset-0 bg-black/68 backdrop-blur-sm z-10 overflow-y-auto overscroll-contain">
+          <div className="min-h-full w-full flex items-center justify-center p-4">
+            <div className="w-full max-w-sm bg-[#0F1420]/96 border border-white/[0.11] rounded-2xl p-5 text-center shadow-2xl">
+              <h2 className="font-display text-2xl font-bold text-rose-400">Run Ended</h2>
+              <p className="text-xs text-slate-400 mt-1">{roundOutcome.reason}</p>
 
-            <div className="mt-4 grid grid-cols-3 gap-2 bg-black/35 border border-white/[0.07] rounded-xl p-3">
-              <div>
-                <div className="text-[11px] text-slate-400">Score</div>
-                <div className="font-display text-lg font-bold text-amber-300 tabular-nums mt-0.5">
-                  {p1Score}
+              <div className="mt-4 grid grid-cols-3 gap-2 bg-black/35 border border-white/[0.07] rounded-xl p-3">
+                <div>
+                  <div className="text-[11px] text-slate-400">Score</div>
+                  <div className="font-display text-lg font-bold text-amber-300 tabular-nums mt-0.5">
+                    {p1Score}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-400">Length</div>
+                  <div className="font-display text-lg font-bold text-white tabular-nums mt-0.5">
+                    {p1Length}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-400">Apples</div>
+                  <div className="font-display text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
+                    {p1Apples}
+                  </div>
                 </div>
               </div>
-              <div>
-                <div className="text-[11px] text-slate-400">Length</div>
-                <div className="font-display text-lg font-bold text-white tabular-nums mt-0.5">
-                  {p1Length}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-slate-400">Apples</div>
-                <div className="font-display text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
-                  {p1Apples}
-                </div>
-              </div>
-            </div>
 
-            {qualifiesHighScore && !scoreSaved && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  onSaveInitials(initials);
-                }}
-                className="mt-4 p-3 bg-amber-400/10 border border-amber-400/30 rounded-xl text-left"
-              >
-                <div className="text-xs font-semibold text-amber-300">
-                  New Top 5 Score — Enter Initials
-                </div>
-                <div className="mt-2 flex items-center gap-2">
-                  <input
-                    type="text"
-                    maxLength={3}
-                    value={initials}
-                    onChange={(e) =>
-                      setInitials(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
-                    }
-                    className={`w-24 min-h-[38px] px-3 py-1.5 bg-[#080A0F] border border-white/[0.15] rounded-lg font-display font-bold text-sm text-center text-white tracking-widest uppercase focus:outline-none focus:border-amber-400 ${FOCUS_RING}`}
-                    aria-label="3-letter player initials"
-                    autoFocus
-                  />
-                  <button
-                    type="submit"
-                    className={`flex-1 min-h-[38px] py-1.5 px-3 bg-amber-400 hover:bg-amber-300 text-[#080A0F] text-xs font-semibold rounded-lg cursor-pointer ${FOCUS_RING}`}
-                  >
-                    Save Score
-                  </button>
-                </div>
-              </form>
-            )}
+              {qualifiesHighScore && !scoreSaved && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    onSaveInitials(initials);
+                  }}
+                  className="mt-4 p-3 bg-amber-400/10 border border-amber-400/30 rounded-xl text-left"
+                >
+                  <div className="text-xs font-semibold text-amber-300">
+                    New Top 5 Score — Enter Initials
+                  </div>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={3}
+                      value={initials}
+                      onChange={(e) =>
+                        setInitials(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
+                      }
+                      className={`w-24 min-h-[38px] px-3 py-1.5 bg-[#080A0F] border border-white/[0.15] rounded-lg font-display font-bold text-sm text-center text-white tracking-widest uppercase focus:outline-none focus:border-amber-400 ${FOCUS_RING}`}
+                      aria-label="3-letter player initials"
+                      autoFocus
+                    />
+                    <button
+                      type="submit"
+                      className={`flex-1 min-h-[38px] py-1.5 px-3 bg-amber-400 hover:bg-amber-300 text-[#080A0F] text-xs font-semibold rounded-lg cursor-pointer ${FOCUS_RING}`}
+                    >
+                      Save Score
+                    </button>
+                  </div>
+                </form>
+              )}
 
-            {scoreSaved && (
-              <div className="mt-3 text-xs font-mono text-emerald-400">
-                Score saved to local leaderboard.
+              {scoreSaved && (
+                <div className="mt-3 text-xs font-mono text-emerald-400">
+                  Score saved to local leaderboard.
+                </div>
+              )}
+
+              <div className="mt-5 flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onRestart}
+                  className={`flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Play Again</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onMainMenu}
+                  className={`min-h-[42px] px-4 py-2.5 bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/[0.08] text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
+                >
+                  Main Menu
+                </button>
               </div>
-            )}
-
-            <div className="mt-5 flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onRestart}
-                className={`flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Play Again</span>
-              </button>
-              <button
-                type="button"
-                onClick={onMainMenu}
-                className={`min-h-[42px] px-4 py-2.5 bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/[0.08] text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
-              >
-                Main Menu
-              </button>
             </div>
           </div>
         </div>
@@ -2069,46 +2417,48 @@ export const Overlays: React.FC<OverlaysProps> = ({
         : 'text-white';
 
     return (
-      <div className="absolute inset-0 bg-black/68 backdrop-blur-sm flex items-center justify-center p-4 z-10">
-        <div className="w-full max-w-sm bg-[#0F1420]/96 border border-white/[0.11] rounded-2xl p-5 text-center shadow-2xl">
-          <h2 className={`font-display text-xl sm:text-2xl font-bold ${championColor}`}>
-            {championText}
-          </h2>
-          <p className="text-xs text-slate-300 mt-1">{roundOutcome.reason}</p>
+      <div className="absolute inset-0 bg-black/68 backdrop-blur-sm z-10 overflow-y-auto overscroll-contain">
+        <div className="min-h-full w-full flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#0F1420]/96 border border-white/[0.11] rounded-2xl p-5 text-center shadow-2xl">
+            <h2 className={`font-display text-xl sm:text-2xl font-bold ${championColor}`}>
+              {championText}
+            </h2>
+            <p className="text-xs text-slate-300 mt-1">{roundOutcome.reason}</p>
 
-          <div className="mt-4 py-3 px-4 bg-black/35 border border-white/[0.07] rounded-xl">
-            <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
-              <span>Player 1</span>
-              <span>Rounds</span>
-              <span>Player 2</span>
+            <div className="mt-4 py-3 px-4 bg-black/35 border border-white/[0.07] rounded-xl">
+              <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
+                <span>Player 1</span>
+                <span>Rounds</span>
+                <span>Player 2</span>
+              </div>
+              <div className="flex items-center justify-between font-display text-2xl font-bold tabular-nums">
+                <span className="text-amber-400">{p1RoundWins}</span>
+                <span className="text-slate-600 text-sm">—</span>
+                <span className="text-sky-400">{p2RoundWins}</span>
+              </div>
+              <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between text-xs font-mono text-slate-400 tabular-nums">
+                <span>Final Round: {p1Score}</span>
+                <span>Final Round: {p2Score}</span>
+              </div>
             </div>
-            <div className="flex items-center justify-between font-display text-2xl font-bold tabular-nums">
-              <span className="text-amber-400">{p1RoundWins}</span>
-              <span className="text-slate-600 text-sm">—</span>
-              <span className="text-sky-400">{p2RoundWins}</span>
-            </div>
-            <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between text-xs font-mono text-slate-400 tabular-nums">
-              <span>Final Round: {p1Score}</span>
-              <span>Final Round: {p2Score}</span>
-            </div>
-          </div>
 
-          <div className="mt-5 flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onRestart}
-              className={`flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Rematch</span>
-            </button>
-            <button
-              type="button"
-              onClick={onMainMenu}
-              className={`min-h-[42px] px-4 py-2.5 bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/[0.08] text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
-            >
-              Main Menu
-            </button>
+            <div className="mt-5 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onRestart}
+                className={`flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 py-2.5 bg-amber-400 hover:bg-amber-300 text-[#080A0F] font-semibold text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Rematch</span>
+              </button>
+              <button
+                type="button"
+                onClick={onMainMenu}
+                className={`min-h-[42px] px-4 py-2.5 bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/[0.08] text-sm rounded-lg transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
+              >
+                Main Menu
+              </button>
+            </div>
           </div>
         </div>
       </div>

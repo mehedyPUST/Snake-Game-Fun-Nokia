@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  ConcreteFruitType,
   Direction,
   DisplayTheme,
   EngineWorld,
@@ -627,7 +628,10 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
             : 1;
 
         if (food.kind === 'APPLE') {
-          drawRealisticApple(ctx, food.position, cell, animTick, palette.shadowColor);
+          const fruitKind: ConcreteFruitType =
+            food.fruit ??
+            (curSettings.fruit && curSettings.fruit !== 'MIXED' ? curSettings.fruit : 'APPLE');
+          drawFruit(ctx, food.position, fruitKind, cell, animTick, palette.shadowColor);
         } else if (food.kind === 'LOOT') {
           drawLootOrb(ctx, food.position, cell, animTick);
         } else if (food.kind === 'GOLDEN') {
@@ -803,7 +807,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
     if (gameState !== 'PLAYING' && gameState !== 'COUNTDOWN') {
       drawFrameRef.current();
     }
-  }, [frameTrigger, gameState]);
+  }, [frameTrigger, gameState, localPlayerId]);
 
   const resolvePlayerForPointer = (clientX: number): 1 | 2 => {
     if (settings.mode !== '2P') return 1;
@@ -1063,12 +1067,12 @@ function drawMegaMinimap(
   cell: number,
   localPlayerId?: string
 ) {
-  const maxMapW = viewW < 640 ? 116 : 164;
+  const maxMapW = viewW < 640 ? 112 : 160;
   const scale = maxMapW / world.cols;
   const mapW = Math.round(world.cols * scale);
   const mapH = Math.round(world.rows * scale);
   const pad = 12;
-  const mx = viewW - mapW - pad;
+  const mx = pad;
   const my = viewH - mapH - pad;
 
   ctx.save();
@@ -1290,6 +1294,41 @@ function drawObstacle(
   ctx.fill();
 }
 
+function drawFruit(
+  ctx: CanvasRenderingContext2D,
+  pos: Point,
+  fruit: ConcreteFruitType,
+  cell: number,
+  animTick: number,
+  shadowColor: string
+) {
+  if (fruit === 'CHERRY') {
+    drawCherry(ctx, pos, cell, animTick, shadowColor);
+    return;
+  }
+  if (fruit === 'STRAWBERRY') {
+    drawStrawberry(ctx, pos, cell, animTick, shadowColor);
+    return;
+  }
+  if (fruit === 'BANANA') {
+    drawBanana(ctx, pos, cell, animTick, shadowColor);
+    return;
+  }
+  if (fruit === 'WATERMELON') {
+    drawWatermelon(ctx, pos, cell, animTick, shadowColor);
+    return;
+  }
+  if (fruit === 'GRAPES') {
+    drawGrapes(ctx, pos, cell, animTick, shadowColor);
+    return;
+  }
+  if (fruit === 'PINEAPPLE') {
+    drawPineapple(ctx, pos, cell, animTick, shadowColor);
+    return;
+  }
+  drawRealisticApple(ctx, pos, cell, animTick, shadowColor);
+}
+
 function drawRealisticApple(
   ctx: CanvasRenderingContext2D,
   pos: Point,
@@ -1361,6 +1400,335 @@ function drawRealisticApple(
     cy - radius * 0.88
   );
   ctx.fill();
+}
+
+function drawCherry(
+  ctx: CanvasRenderingContext2D,
+  pos: Point,
+  cell: number,
+  animTick: number,
+  shadowColor: string
+) {
+  const cx = pos.x * cell + cell * 0.5;
+  const bob = Math.sin(animTick * 0.08) * (cell * 0.03);
+  const cy = pos.y * cell + cell * 0.54 + bob;
+  const r = cell * 0.22;
+
+  ctx.fillStyle = shadowColor;
+  ctx.beginPath();
+  ctx.ellipse(cx, pos.y * cell + cell * 0.87, cell * 0.34, cell * 0.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Stems
+  ctx.strokeStyle = '#15803D';
+  ctx.lineWidth = Math.max(1.6, cell * 0.06);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.75, cy - r * 0.1);
+  ctx.quadraticCurveTo(cx - r * 0.2, cy - cell * 0.36, cx + cell * 0.04, cy - cell * 0.38);
+  ctx.moveTo(cx + r * 0.82, cy + r * 0.05);
+  ctx.quadraticCurveTo(cx + r * 0.55, cy - cell * 0.28, cx + cell * 0.04, cy - cell * 0.38);
+  ctx.stroke();
+
+  // Leaf
+  ctx.fillStyle = '#22C55E';
+  ctx.beginPath();
+  ctx.ellipse(cx + cell * 0.14, cy - cell * 0.35, cell * 0.12, cell * 0.06, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Twin cherries
+  const cherries = [
+    { x: cx - r * 0.82, y: cy + r * 0.2 },
+    { x: cx + r * 0.82, y: cy + r * 0.35 },
+  ];
+  for (const ch of cherries) {
+    ctx.fillStyle = '#9F1239';
+    ctx.beginPath();
+    ctx.arc(ch.x, ch.y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#F43F5E';
+    ctx.beginPath();
+    ctx.arc(ch.x - r * 0.14, ch.y - r * 0.14, r * 0.76, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.65)';
+    ctx.beginPath();
+    ctx.arc(ch.x - r * 0.32, ch.y - r * 0.32, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawStrawberry(
+  ctx: CanvasRenderingContext2D,
+  pos: Point,
+  cell: number,
+  animTick: number,
+  shadowColor: string
+) {
+  const cx = pos.x * cell + cell * 0.5;
+  const bob = Math.sin(animTick * 0.08) * (cell * 0.03);
+  const cy = pos.y * cell + cell * 0.53 + bob;
+  const r = cell * 0.36;
+
+  ctx.fillStyle = shadowColor;
+  ctx.beginPath();
+  ctx.ellipse(cx + cell * 0.03, pos.y * cell + cell * 0.87, r * 0.75, r * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Berry silhouette
+  ctx.fillStyle = '#BE123C';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + r * 1.02);
+  ctx.bezierCurveTo(cx + r * 0.95, cy + r * 0.45, cx + r * 0.95, cy - r * 0.75, cx, cy - r * 0.68);
+  ctx.bezierCurveTo(cx - r * 0.95, cy - r * 0.75, cx - r * 0.95, cy + r * 0.45, cx, cy + r * 1.02);
+  ctx.fill();
+
+  ctx.fillStyle = '#FB7185';
+  ctx.beginPath();
+  ctx.ellipse(cx - r * 0.14, cy - r * 0.15, r * 0.52, r * 0.44, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Golden seeds
+  ctx.fillStyle = '#FEF08A';
+  const seeds = [
+    [-0.32, -0.18],
+    [0.24, -0.2],
+    [0.0, 0.05],
+    [-0.24, 0.28],
+    [0.22, 0.26],
+    [0.0, 0.52],
+  ];
+  for (const [sx, sy] of seeds) {
+    ctx.beginPath();
+    ctx.arc(cx + sx * r, cy + sy * r, Math.max(1, cell * 0.032), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Leafy crown
+  ctx.fillStyle = '#16A34A';
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.62, cy - r * 0.58);
+  ctx.lineTo(cx - r * 0.2, cy - r * 0.96);
+  ctx.lineTo(cx, cy - r * 0.7);
+  ctx.lineTo(cx + r * 0.22, cy - r * 0.96);
+  ctx.lineTo(cx + r * 0.62, cy - r * 0.58);
+  ctx.quadraticCurveTo(cx, cy - r * 0.36, cx - r * 0.62, cy - r * 0.58);
+  ctx.fill();
+}
+
+function drawBanana(
+  ctx: CanvasRenderingContext2D,
+  pos: Point,
+  cell: number,
+  animTick: number,
+  shadowColor: string
+) {
+  const cx = pos.x * cell + cell * 0.5;
+  const bob = Math.sin(animTick * 0.08) * (cell * 0.03);
+  const cy = pos.y * cell + cell * 0.52 + bob;
+  const r = cell * 0.4;
+
+  ctx.fillStyle = shadowColor;
+  ctx.beginPath();
+  ctx.ellipse(cx, pos.y * cell + cell * 0.86, r * 0.76, r * 0.24, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-0.35);
+
+  // Curved crescent banana body
+  ctx.fillStyle = '#CA8A04';
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.86, -r * 0.25);
+  ctx.quadraticCurveTo(0, r * 0.95, r * 0.88, -r * 0.15);
+  ctx.quadraticCurveTo(0, r * 0.38, -r * 0.86, -r * 0.25);
+  ctx.fill();
+
+  ctx.fillStyle = '#FACC15';
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.82, -r * 0.28);
+  ctx.quadraticCurveTo(0, r * 0.82, r * 0.84, -r * 0.18);
+  ctx.quadraticCurveTo(0, r * 0.26, -r * 0.82, -r * 0.28);
+  ctx.fill();
+
+  // Stem & tip
+  ctx.fillStyle = '#713F12';
+  ctx.beginPath();
+  ctx.arc(-r * 0.84, -r * 0.26, cell * 0.055, 0, Math.PI * 2);
+  ctx.arc(r * 0.85, -r * 0.17, cell * 0.045, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawWatermelon(
+  ctx: CanvasRenderingContext2D,
+  pos: Point,
+  cell: number,
+  animTick: number,
+  shadowColor: string
+) {
+  const cx = pos.x * cell + cell * 0.5;
+  const bob = Math.sin(animTick * 0.08) * (cell * 0.03);
+  const cy = pos.y * cell + cell * 0.5 + bob;
+  const r = cell * 0.4;
+
+  ctx.fillStyle = shadowColor;
+  ctx.beginPath();
+  ctx.ellipse(cx, pos.y * cell + cell * 0.86, r * 0.84, r * 0.24, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(cx, cy - r * 0.18);
+
+  // Outer green rind arc
+  ctx.fillStyle = '#15803D';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.96, 0.12 * Math.PI, 0.88 * Math.PI);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp pale rind edge
+  ctx.fillStyle = '#DCFCE7';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.82, 0.12 * Math.PI, 0.88 * Math.PI);
+  ctx.closePath();
+  ctx.fill();
+
+  // Juicy red flesh
+  ctx.fillStyle = '#EF4444';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.74, 0.13 * Math.PI, 0.87 * Math.PI);
+  ctx.closePath();
+  ctx.fill();
+
+  // Dark seeds
+  ctx.fillStyle = '#1E293B';
+  for (const [sx, sy] of [
+    [-0.28, 0.28],
+    [0, 0.42],
+    [0.28, 0.28],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(sx * r, sy * r, Math.max(1.1, cell * 0.034), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawGrapes(
+  ctx: CanvasRenderingContext2D,
+  pos: Point,
+  cell: number,
+  animTick: number,
+  shadowColor: string
+) {
+  const cx = pos.x * cell + cell * 0.5;
+  const bob = Math.sin(animTick * 0.08) * (cell * 0.03);
+  const cy = pos.y * cell + cell * 0.54 + bob;
+  const br = cell * 0.135;
+
+  ctx.fillStyle = shadowColor;
+  ctx.beginPath();
+  ctx.ellipse(cx, pos.y * cell + cell * 0.88, cell * 0.28, cell * 0.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Stem & leaf
+  ctx.strokeStyle = '#65A30D';
+  ctx.lineWidth = Math.max(1.6, cell * 0.06);
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - cell * 0.22);
+  ctx.lineTo(cx + cell * 0.04, cy - cell * 0.42);
+  ctx.stroke();
+
+  ctx.fillStyle = '#22C55E';
+  ctx.beginPath();
+  ctx.ellipse(cx + cell * 0.14, cy - cell * 0.34, cell * 0.11, cell * 0.055, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cluster berries
+  const berries = [
+    [-0.18, -0.14],
+    [0.0, -0.15],
+    [0.18, -0.14],
+    [-0.1, 0.03],
+    [0.1, 0.03],
+    [0.0, 0.2],
+  ];
+  for (const [bx, by] of berries) {
+    const gx = cx + bx * cell;
+    const gy = cy + by * cell;
+    ctx.fillStyle = '#6B21A8';
+    ctx.beginPath();
+    ctx.arc(gx, gy, br, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#A855F7';
+    ctx.beginPath();
+    ctx.arc(gx - br * 0.16, gy - br * 0.16, br * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.beginPath();
+    ctx.arc(gx - br * 0.3, gy - br * 0.3, br * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawPineapple(
+  ctx: CanvasRenderingContext2D,
+  pos: Point,
+  cell: number,
+  animTick: number,
+  shadowColor: string
+) {
+  const cx = pos.x * cell + cell * 0.5;
+  const bob = Math.sin(animTick * 0.08) * (cell * 0.03);
+  const cy = pos.y * cell + cell * 0.58 + bob;
+  const rx = cell * 0.27;
+  const ry = cell * 0.31;
+
+  ctx.fillStyle = shadowColor;
+  ctx.beginPath();
+  ctx.ellipse(cx, pos.y * cell + cell * 0.88, rx * 0.9, cell * 0.09, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Spiky green crown
+  ctx.fillStyle = '#16A34A';
+  ctx.beginPath();
+  ctx.moveTo(cx - rx * 0.7, cy - ry * 0.75);
+  ctx.lineTo(cx - rx * 0.85, cy - ry * 1.45);
+  ctx.lineTo(cx - rx * 0.25, cy - ry * 1.05);
+  ctx.lineTo(cx, cy - ry * 1.65);
+  ctx.lineTo(cx + rx * 0.25, cy - ry * 1.05);
+  ctx.lineTo(cx + rx * 0.85, cy - ry * 1.45);
+  ctx.lineTo(cx + rx * 0.7, cy - ry * 0.75);
+  ctx.closePath();
+  ctx.fill();
+
+  // Golden pineapple body
+  ctx.fillStyle = '#D97706';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FBBF24';
+  ctx.beginPath();
+  ctx.ellipse(cx - rx * 0.1, cy - ry * 0.08, rx * 0.82, ry * 0.82, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cross-hatch texture
+  ctx.strokeStyle = 'rgba(146, 64, 14, 0.5)';
+  ctx.lineWidth = Math.max(1, cell * 0.035);
+  ctx.beginPath();
+  ctx.moveTo(cx - rx * 0.55, cy - ry * 0.4);
+  ctx.lineTo(cx + rx * 0.55, cy + ry * 0.4);
+  ctx.moveTo(cx + rx * 0.55, cy - ry * 0.4);
+  ctx.lineTo(cx - rx * 0.55, cy + ry * 0.4);
+  ctx.stroke();
 }
 
 function drawLootOrb(

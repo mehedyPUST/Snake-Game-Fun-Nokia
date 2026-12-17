@@ -50,6 +50,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   map: 'OPEN',
   matchTarget: 3,
   theme: 'NOKIA_CLASSIC',
+  fruit: 'APPLE',
   megaSize: 'MASSIVE',
   megaDuration: 120,
   powerUpsEnabled: true,
@@ -105,6 +106,9 @@ export function loadPrefs(): UserPrefs {
       };
     }
     const parsed = JSON.parse(raw);
+    const rawFruit = parsed.settings?.fruit;
+    const validFruits = ['APPLE', 'CHERRY', 'STRAWBERRY', 'BANANA', 'WATERMELON', 'GRAPES', 'PINEAPPLE', 'MIXED'];
+    const sanitizedFruit = validFruits.includes(rawFruit) ? rawFruit : DEFAULT_SETTINGS.fruit;
     return {
       muted: Boolean(parsed.muted),
       crtEnabled: parsed.crtEnabled !== undefined ? Boolean(parsed.crtEnabled) : true,
@@ -112,6 +116,7 @@ export function loadPrefs(): UserPrefs {
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings || {}),
+        fruit: sanitizedFruit,
       },
     };
   } catch {

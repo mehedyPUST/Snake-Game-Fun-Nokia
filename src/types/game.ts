@@ -20,6 +20,17 @@ export type MegaArenaSize = 'LARGE' | 'MASSIVE' | 'COLOSSAL';
 export type MegaDuration = 90 | 120 | 180;
 export type ControlScheme = 'SWIPE' | 'DPAD';
 
+export type ConcreteFruitType =
+  | 'APPLE'
+  | 'CHERRY'
+  | 'STRAWBERRY'
+  | 'BANANA'
+  | 'WATERMELON'
+  | 'GRAPES'
+  | 'PINEAPPLE';
+
+export type FruitType = ConcreteFruitType | 'MIXED';
+
 export type SnakeSkinId =
   | 'LIME'
   | 'AZURE'
@@ -87,6 +98,7 @@ export interface GameSettings {
   map: ArenaMap;
   matchTarget: MatchTarget;
   theme: DisplayTheme;
+  fruit: FruitType;
   megaSize: MegaArenaSize;
   megaDuration: MegaDuration;
   powerUpsEnabled: boolean;
@@ -120,6 +132,7 @@ export interface FoodItem {
   id: string;
   position: Point;
   kind: 'APPLE' | 'GOLDEN' | 'LOOT' | PowerUpKind;
+  fruit?: ConcreteFruitType;
   expiresAtTick?: number;
   spawnTick: number;
 }
@@ -226,6 +239,7 @@ export interface RoomConfig {
   durationSec: MegaDuration;
   botCount: number;
   powerUpsEnabled?: boolean;
+  fruit?: FruitType;
 }
 
 export interface RoomLobbyState {

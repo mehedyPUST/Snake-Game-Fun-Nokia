@@ -1,9 +1,11 @@
 import type {
   ActivePowerUps,
   ArenaMap,
+  ConcreteFruitType,
   Direction,
   EngineWorld,
   FoodItem,
+  FruitType,
   GameSettings,
   GridSize,
   MegaArenaSize,
@@ -73,6 +75,38 @@ const DIR_DELTA: Record<Direction, Point> = {
 const ALL_DIRS: Direction[] = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
 const POWER_UP_KINDS: PowerUpKind[] = ['SHIELD', 'MAGNET', 'FRENZY', 'GHOST'];
 const COMBO_WINDOW_TICKS = 36;
+
+export const CONCRETE_FRUITS: ConcreteFruitType[] = [
+  'APPLE',
+  'CHERRY',
+  'STRAWBERRY',
+  'BANANA',
+  'WATERMELON',
+  'GRAPES',
+  'PINEAPPLE',
+];
+
+export const FRUIT_ORDER: FruitType[] = [...CONCRETE_FRUITS, 'MIXED'];
+
+export const FRUIT_BURST_COLOR: Record<ConcreteFruitType, string> = {
+  APPLE: '#EF4444',
+  CHERRY: '#E11D48',
+  STRAWBERRY: '#FB7185',
+  BANANA: '#FACC15',
+  WATERMELON: '#22C55E',
+  GRAPES: '#A855F7',
+  PINEAPPLE: '#F59E0B',
+};
+
+export function resolveFruitForSpawn(setting?: FruitType): ConcreteFruitType {
+  if (!setting || setting === 'MIXED') {
+    if (setting === 'MIXED') {
+      return CONCRETE_FRUITS[Math.floor(Math.random() * CONCRETE_FRUITS.length)];
+    }
+    return 'APPLE';
+  }
+  return CONCRETE_FRUITS.includes(setting) ? setting : 'APPLE';
+}
 
 export function emptyPowerUps(): ActivePowerUps {
   return {
@@ -343,6 +377,7 @@ export function createInitialWorld(
         durationSec: settings.megaDuration || 120,
         botCount: 3,
         powerUpsEnabled: settings.powerUpsEnabled,
+        fruit: settings.fruit || 'APPLE',
       },
       megaDims
     );
@@ -451,6 +486,7 @@ export function createInitialWorld(
         id: `apple-init-${i}`,
         position: pos,
         kind: 'APPLE',
+        fruit: resolveFruitForSpawn(settings.fruit),
         spawnTick: 0,
       });
     }
@@ -601,6 +637,7 @@ export function createMegaWorld(
         id: `apple-mega-${i}`,
         position: pos,
         kind: 'APPLE',
+        fruit: resolveFruitForSpawn(config.fruit),
         spawnTick: 0,
       });
     }
@@ -1101,7 +1138,8 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
           snake.score += pts;
           snake.applesEaten += 1;
           events.ateAppleBy.push(snake.id);
-          spawnBurst(world.particles, nh, '#EF4444', 10);
+          const burstCol = foodHit.fruit ? FRUIT_BURST_COLOR[foodHit.fruit] : '#EF4444';
+          spawnBurst(world.particles, nh, burstCol, 10);
           world.popups.push({
             x: nh.x + 0.5,
             y: nh.y,
@@ -1135,7 +1173,7 @@ export function stepWorld(world: EngineWorld, settings: GameSettings): TickEvent
       world.portals
     );
     if (pos) {
-      foodsPush(world.foods, pos, world.tick, i);
+      foodsPush(world.foods, pos, world.tick, i, settings.fruit);
     }
   }
 
@@ -1389,11 +1427,18 @@ export function pickBotDirection(
   return chosen === bot.direction ? null : chosen;
 }
 
-function foodsPush(foods: FoodItem[], pos: Point, tick: number, idx: number) {
+function foodsPush(
+  foods: FoodItem[],
+  pos: Point,
+  tick: number,
+  idx: number,
+  fruitSetting?: FruitType
+) {
   foods.push({
     id: `apple-${tick}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
     position: pos,
     kind: 'APPLE',
+    fruit: resolveFruitForSpawn(fruitSetting),
     spawnTick: tick,
   });
 }

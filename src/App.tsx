@@ -42,7 +42,7 @@ import {
   pairBluetoothDevice,
   pollGamepadDirection,
 } from './utils/bluetooth';
-import { multiplayerClient } from './utils/multiplayerClient';
+import { ConnectionPhase, multiplayerClient } from './utils/multiplayerClient';
 import { soundFX } from './utils/sound';
 import {
   loadDuelStats,
@@ -85,6 +85,8 @@ export default function App() {
   );
   const [localPlayerId, setLocalPlayerId] = useState<string>('');
   const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [connectionPhase, setConnectionPhase] = useState<ConnectionPhase>('idle');
+  const [roomBusy, setRoomBusy] = useState<boolean>(false);
   const [roomState, setRoomState] = useState<RoomLobbyState | null>(null);
   const [nearbyRooms, setNearbyRooms] = useState<NearbyRoomSummary[]>([]);
   const [roomError, setRoomError] = useState<string | null>(null);
@@ -140,6 +142,7 @@ export default function App() {
   const megaStatsRef = useRef<MegaStats>(megaStats);
   const megaRecordedForMatchRef = useRef<boolean>(false);
   const lastGamepadDirRef = useRef<Direction | null>(null);
+  const profileSyncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -284,8 +287,13 @@ export default function App() {
         setLocalPlayerId(pid);
         localPlayerIdRef.current = pid;
       },
-      onConnectionChange: (connected) => {
+      onConnectionChange: (connected, phase) => {
         setWsConnected(connected);
+        if (phase) {
+          setConnectionPhase(phase);
+        } else {
+          setConnectionPhase(connected ? 'connected' : 'error');
+        }
       },
       onNearbyRooms: (rooms) => {
         setNearbyRooms(rooms);
@@ -295,6 +303,7 @@ export default function App() {
       },
       onRoomState: (room) => {
         setRoomError(null);
+        setRoomBusy(false);
         setRoomState(room);
         setMegaTimeLeft(room.remainingSeconds);
 
@@ -304,6 +313,7 @@ export default function App() {
           speed: room.config.speed,
           walls: room.config.walls,
           map: room.config.map,
+          fruit: room.config.fruit || prev.fruit || 'APPLE',
           megaSize: room.config.arenaSize,
           megaDuration: room.config.durationSec,
           powerUpsEnabled: room.config.powerUpsEnabled ?? true,
@@ -311,10 +321,12 @@ export default function App() {
 
         if (room.status === 'LOBBY') {
           megaRecordedForMatchRef.current = false;
+          setMegaStandings([]);
           setLocalEliminatedInMega(null);
           setGameState('LOBBY');
         } else if (room.status === 'COUNTDOWN') {
           megaRecordedForMatchRef.current = false;
+          setMegaStandings([]);
           setLocalEliminatedInMega(null);
           setCountdownValue(room.countdownValue);
           setGameState('COUNTDOWN');
@@ -350,15 +362,20 @@ export default function App() {
       onWorldState: (world, remainingSeconds, tickEvents) => {
         const prevWorld = worldRef.current;
 
-        // Reuse cached static obstacles when server omits them on delta ticks
-        if (world.obstacles.length === 0 && prevWorld.obstacles.length > 0 && world.tick > 0) {
-          world.obstacles = prevWorld.obstacles;
+        // Reuse cached static obstacles & portals when server omits them on delta ticks
+        if (world.tick > 0) {
+          if (world.obstacles.length === 0 && prevWorld.obstacles.length > 0) {
+            world.obstacles = prevWorld.obstacles;
+          }
+          if (world.portals.length === 0 && prevWorld.portals.length > 0) {
+            world.portals = prevWorld.portals;
+          }
         }
 
         // Reconstruct prevBody & local visual popups from previous world snapshot
         const prevSnakesById = new Map(prevWorld.snakes.map((s) => [s.id, s]));
-        const nextParticles = [...prevWorld.particles];
-        const nextPopups = [...prevWorld.popups];
+        const nextParticles = world.tick === 0 ? [] : [...prevWorld.particles];
+        const nextPopups = world.tick === 0 ? [] : [...prevWorld.popups];
 
         for (const s of world.snakes) {
           const prev = prevSnakesById.get(s.id);
@@ -423,17 +440,25 @@ export default function App() {
         if (inviteRoom && inviteRoom.trim()) {
           const cleanCode = inviteRoom.trim().toUpperCase();
           setSettings((prev) => ({ ...prev, mode: 'MEGA' }));
-          multiplayerClient.joinRoom({
-            code: cleanCode,
-            name: initialProfile.current.name,
-            skin: initialProfile.current.customization.skin,
-            customization: initialProfile.current.customization,
-          });
+          multiplayerClient
+            .joinRoom({
+              code: cleanCode,
+              name: initialProfile.current.name,
+              skin: initialProfile.current.customization.skin,
+              customization: initialProfile.current.customization,
+            })
+            .catch((err) => {
+              const msg = err instanceof Error ? err.message : 'Unable to join invited room.';
+              setRoomError(msg);
+            });
         }
       }).catch(() => {});
     }
 
     return () => {
+      if (profileSyncTimerRef.current !== null) {
+        window.clearTimeout(profileSyncTimerRef.current);
+      }
       multiplayerClient.disconnect();
     };
   }, [syncHudFromWorld]);
@@ -762,11 +787,14 @@ export default function App() {
   const handleOpenMenu = useCallback(() => {
     soundFX.playMenuClick();
     setShowLeaderboard(false);
+    setScoreSaved(false);
     setRoomError(null);
+    setRoomBusy(false);
     if (roomState) {
       multiplayerClient.leaveRoom();
       setRoomState(null);
     }
+    setMegaStandings([]);
     setLocalEliminatedInMega(null);
     worldRef.current = createInitialWorld(
       settingsRef.current,
@@ -782,7 +810,9 @@ export default function App() {
     setCurrentRound(1);
     syncHudFromWorld();
     setGameState('TITLE_MENU');
-    multiplayerClient.requestNearbyRooms();
+    if (settingsRef.current.mode === 'MEGA') {
+      multiplayerClient.requestNearbyRooms();
+    }
   }, [roomState, syncHudFromWorld]);
 
   const handlePairBluetooth = useCallback(async () => {
@@ -864,6 +894,7 @@ export default function App() {
         durationSec: active.megaDuration,
         botCount: 5,
         powerUpsEnabled: active.powerUpsEnabled,
+        fruit: active.fruit,
       }
     );
     tickProgressRef.current = 1;
@@ -875,8 +906,10 @@ export default function App() {
   }, [playerName, playerCustomization, bluetoothDevice, syncHudFromWorld]);
 
   const handleCreateMegaRoom = useCallback(async () => {
+    if (roomBusy) return;
     soundFX.playMenuClick();
     setRoomError(null);
+    setRoomBusy(true);
     try {
       await multiplayerClient.createRoom({
         name: playerName.trim() || 'Host',
@@ -891,17 +924,27 @@ export default function App() {
           durationSec: settings.megaDuration,
           botCount: 3,
           powerUpsEnabled: settings.powerUpsEnabled,
+          fruit: settings.fruit,
         },
       });
-    } catch {
-      setRoomError('Unable to reach multiplayer arena server. Try Quick Mega (Bots)!');
+    } catch (err) {
+      const msg = err instanceof Error && err.message ? err.message : '';
+      setRoomError(
+        msg && !msg.toLowerCase().includes('fetch')
+          ? msg
+          : 'Unable to reach multiplayer arena server. Try Quick Mega (Bots) or click Retry!'
+      );
+    } finally {
+      setRoomBusy(false);
     }
-  }, [playerName, playerCustomization, bluetoothDevice, settings]);
+  }, [roomBusy, playerName, playerCustomization, bluetoothDevice, settings]);
 
   const handleJoinMegaRoom = useCallback(
     async (code: string) => {
+      if (roomBusy) return;
       soundFX.playMenuClick();
       setRoomError(null);
+      setRoomBusy(true);
       try {
         await multiplayerClient.joinRoom({
           code,
@@ -910,11 +953,14 @@ export default function App() {
           customization: playerCustomization,
           bluetoothLabel: bluetoothDevice?.name,
         });
-      } catch {
-        setRoomError('Unable to reach multiplayer arena server.');
+      } catch (err) {
+        const msg = err instanceof Error && err.message ? err.message : '';
+        setRoomError(msg || 'Unable to reach multiplayer arena server.');
+      } finally {
+        setRoomBusy(false);
       }
     },
-    [playerName, playerCustomization, bluetoothDevice]
+    [roomBusy, playerName, playerCustomization, bluetoothDevice]
   );
 
   useEffect(() => {
@@ -928,32 +974,38 @@ export default function App() {
       const lower = key.toLowerCase();
       const state = gameStateRef.current;
       const mode = settingsRef.current.mode;
+      const isInteractiveTarget = Boolean(
+        target?.closest('button, a, select, [role="button"], [role="tab"]')
+      );
 
       if (
         key === 'ArrowUp' ||
         key === 'ArrowDown' ||
         key === 'ArrowLeft' ||
         key === 'ArrowRight' ||
-        key === ' '
+        (key === ' ' && state === 'PLAYING')
       ) {
         e.preventDefault();
       }
 
       if (mode !== 'MEGA' && (key === ' ' || lower === 'p' || key === 'Escape')) {
         if (state === 'PLAYING') {
+          if (target instanceof HTMLButtonElement) target.blur();
           setGameState('PAUSED');
           soundFX.playMenuClick();
           return;
         }
         if (state === 'PAUSED') {
+          if (target instanceof HTMLButtonElement) target.blur();
           setGameState('PLAYING');
           soundFX.playMenuClick();
           return;
         }
       }
 
-      if (key === 'Enter' || key === ' ') {
+      if ((key === 'Enter' || key === ' ') && !isInteractiveTarget) {
         if (state === 'TITLE_MENU' && !showLeaderboard && mode !== 'MEGA') {
+          e.preventDefault();
           soundFX.playMenuClick();
           beginRound(settingsRef.current, true);
           return;
@@ -1095,19 +1147,26 @@ export default function App() {
           roomState={roomState}
           nearbyRooms={nearbyRooms}
           roomError={roomError}
+          roomBusy={roomBusy}
           wsConnected={wsConnected}
+          connectionPhase={connectionPhase}
           isOnline={isOnline}
           localEliminatedInMega={localEliminatedInMega}
           megaStandings={megaStandings}
           onChangePlayerName={(name) => {
             setPlayerName(name);
             if (roomState) {
-              multiplayerClient.updateProfile({
-                name,
-                skin: playerCustomization.skin,
-                customization: playerCustomization,
-                bluetoothLabel: bluetoothDevice?.name,
-              });
+              if (profileSyncTimerRef.current !== null) {
+                window.clearTimeout(profileSyncTimerRef.current);
+              }
+              profileSyncTimerRef.current = window.setTimeout(() => {
+                multiplayerClient.updateProfile({
+                  name,
+                  skin: playerCustomizationRef.current.skin,
+                  customization: playerCustomizationRef.current,
+                  bluetoothLabel: bluetoothDevice?.name,
+                });
+              }, 220);
             }
           }}
           onChangePlayerCustomization={(patch) => {
@@ -1134,6 +1193,11 @@ export default function App() {
             soundFX.playMenuClick();
             multiplayerClient.requestNearbyRooms();
           }}
+          onReconnectMultiplayer={() => {
+            soundFX.playMenuClick();
+            setRoomError(null);
+            multiplayerClient.reconnect().catch(() => {});
+          }}
           onCreateMegaRoom={handleCreateMegaRoom}
           onStartInstantMega={handleStartInstantMega}
           onJoinMegaRoom={handleJoinMegaRoom}
@@ -1149,7 +1213,10 @@ export default function App() {
           onStartMegaMatch={() => {
             soundFX.playMenuClick();
             setRoomError(null);
-            multiplayerClient.startMatch();
+            multiplayerClient.startMatch().catch((err) => {
+              const msg = err instanceof Error ? err.message : 'Unable to start match.';
+              setRoomError(msg);
+            });
           }}
           onReturnToLobby={() => {
             soundFX.playMenuClick();
