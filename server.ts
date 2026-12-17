@@ -416,7 +416,10 @@ function handleClientMessage(
   }
 
   if (type === 'join_room') {
-    const code = String(msg.code || '').trim().toUpperCase();
+    const code = String(msg.code || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
     const room = rooms.get(code);
     if (!room) {
       const error = `Room "${code}" not found.`;
@@ -591,12 +594,14 @@ function getOrCreateSession(playerId?: string): ClientSession {
 
 function scheduleSessionCleanup(session: ClientSession) {
   if (session.cleanupTimer) clearTimeout(session.cleanupTimer);
+  const currentRoom = session.roomCode ? rooms.get(session.roomCode) : undefined;
+  const graceMs = currentRoom?.status === 'LOBBY' ? 120000 : 25000;
   session.cleanupTimer = setTimeout(() => {
     if (!session.ws && !session.sseRes) {
       removePlayerFromRoom(session);
       sessions.delete(session.playerId);
     }
-  }, 20000);
+  }, graceMs);
 }
 
 async function bootstrap() {
@@ -609,6 +614,24 @@ async function bootstrap() {
 
   app.get('/api/mp/rooms', (_req, res) => {
     res.json({ rooms: getNearbyRooms() });
+  });
+
+  app.get('/api/mp/room/:code', (req, res) => {
+    const code = String(req.params.code || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '');
+    const room = rooms.get(code);
+    if (!room) {
+      res.status(404).json({ ok: false, error: `Room "${code}" not found.` });
+      return;
+    }
+    res.json({
+      ok: true,
+      room: toLobbyState(room),
+      world: room.world ? serializeWorldForClient(room.world, true) : null,
+      remainingSeconds: room.remainingSeconds,
+    });
   });
 
   app.get('/api/mp/stream', (req, res) => {

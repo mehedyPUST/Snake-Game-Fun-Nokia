@@ -90,10 +90,21 @@ class MultiplayerClient {
       }
       this.callbacks.onConnectionChange?.(false, 'error');
     });
-    window.addEventListener('online', () => {
-      this.reconnectAttempts = 0;
-      if (this.shouldStayConnected && !this.isConnected()) {
+    const resumeConnection = () => {
+      if (
+        this.shouldStayConnected &&
+        !this.isConnected() &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        this.reconnectAttempts = 0;
         this.connect().catch(() => {});
+      }
+    };
+    window.addEventListener('online', resumeConnection);
+    window.addEventListener('focus', resumeConnection);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        resumeConnection();
       }
     });
   }
@@ -440,13 +451,77 @@ class MultiplayerClient {
     }
   }
 
+  private async sendReliableAction(payload: Record<string, unknown>) {
+    if (!this.isConnected()) {
+      // Establish real-time stream in background if not yet open, without blocking HTTP action
+      this.connect().catch(() => {});
+    }
+
+    const res = await fetch('/api/mp/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        playerId: this.playerId || undefined,
+        ...payload,
+      }),
+    });
+
+    const data = (await res.json()) as {
+      ok?: boolean;
+      playerId?: string;
+      room?: RoomLobbyState;
+      error?: string;
+    };
+    if (data.playerId && data.playerId !== this.playerId) {
+      this.playerId = data.playerId;
+      saveSessionPlayerId(data.playerId);
+      this.callbacks.onWelcome?.(data.playerId);
+    }
+    if (data.room) {
+      this.callbacks.onRoomState?.(data.room);
+    }
+    if (!res.ok || data.ok === false) {
+      const msg = data.error || `Server error (${res.status})`;
+      this.callbacks.onError?.(msg);
+      throw new Error(msg);
+    }
+  }
+
+  public async syncRoomState(code: string): Promise<void> {
+    const clean = code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!clean) return;
+    try {
+      const res = await fetch(`/api/mp/room/${encodeURIComponent(clean)}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        room?: RoomLobbyState;
+        world?: EngineWorld | null;
+        remainingSeconds?: number;
+      };
+      if (data.room) {
+        this.callbacks.onRoomState?.(data.room);
+      }
+      if (data.world) {
+        this.callbacks.onWorldState?.(
+          data.world,
+          typeof data.remainingSeconds === 'number'
+            ? data.remainingSeconds
+            : data.room?.remainingSeconds ?? 0,
+          { ate: false, golden: false, crashed: false }
+        );
+      }
+    } catch {
+      // Ignore transient fallback poll error
+    }
+  }
+
   public requestNearbyRooms() {
     if (this.transport === 'ws' && this.ws && this.ws.readyState === WebSocket.OPEN) {
       try {
         this.ws.send(JSON.stringify({ type: 'list_rooms' }));
-        return;
       } catch {
-        // Fall back to HTTP fetch below
+        // Fall through to HTTP fetch
       }
     }
     fetch('/api/mp/rooms')
@@ -466,7 +541,7 @@ class MultiplayerClient {
     bluetoothLabel?: string;
     config: RoomConfig;
   }) {
-    return this.send({ type: 'create_room', ...params });
+    return this.sendReliableAction({ type: 'create_room', ...params });
   }
 
   public joinRoom(params: {
@@ -476,7 +551,7 @@ class MultiplayerClient {
     customization?: SnakeCustomization;
     bluetoothLabel?: string;
   }) {
-    return this.send({ type: 'join_room', ...params });
+    return this.sendReliableAction({ type: 'join_room', ...params });
   }
 
   public leaveRoom() {
@@ -489,23 +564,23 @@ class MultiplayerClient {
     customization?: SnakeCustomization;
     bluetoothLabel?: string;
   }) {
-    this.send({ type: 'update_profile', ...params }).catch(() => {});
+    this.sendReliableAction({ type: 'update_profile', ...params }).catch(() => {});
   }
 
   public toggleReady() {
-    this.send({ type: 'toggle_ready' }).catch(() => {});
+    return this.sendReliableAction({ type: 'toggle_ready' });
   }
 
   public updateConfig(config: Partial<RoomConfig>) {
-    this.send({ type: 'update_config', config }).catch(() => {});
+    return this.sendReliableAction({ type: 'update_config', config });
   }
 
   public startMatch() {
-    return this.send({ type: 'start_match' });
+    return this.sendReliableAction({ type: 'start_match' });
   }
 
   public returnToLobby() {
-    this.send({ type: 'return_to_lobby' }).catch(() => {});
+    return this.sendReliableAction({ type: 'return_to_lobby' });
   }
 
   public sendTurn(dir: Direction) {

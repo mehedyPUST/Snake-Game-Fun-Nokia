@@ -15,6 +15,7 @@ import {
   Palette,
   Play,
   Plus,
+  QrCode,
   Radio,
   RefreshCw,
   RotateCcw,
@@ -24,6 +25,8 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import QRCode from 'qrcode';
+import { isEmbeddedIframe } from '../utils/bluetooth';
 import {
   ArenaMap,
   BluetoothDeviceInfo,
@@ -210,6 +213,44 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+const RoomQrCode: React.FC<{ url: string; code: string }> = ({ url, code }) => {
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    QRCode.toDataURL(url, {
+      width: 112,
+      margin: 1,
+      color: { dark: '#0B0E16', light: '#F8FAFC' },
+    })
+      .then((res) => {
+        if (!cancelled) setDataUrl(res);
+      })
+      .catch(() => {
+        if (!cancelled) setDataUrl(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  if (!dataUrl) {
+    return (
+      <div className="w-[88px] h-[88px] rounded-lg bg-white/90 flex items-center justify-center shrink-0">
+        <QrCode className="w-8 h-8 text-slate-900" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={dataUrl}
+      alt={`QR code to join Mega Royale room ${code}`}
+      className="w-[88px] h-[88px] rounded-lg border border-white/20 bg-white shrink-0"
+    />
+  );
+};
+
 const SKIN_SWATCH: Record<SnakeSkinId, { bg: string; label: string }> = {
   LIME: { bg: 'bg-[#7CD113]', label: 'Lime' },
   AZURE: { bg: 'bg-[#3B6EE8]', label: 'Azure' },
@@ -278,6 +319,7 @@ interface OverlaysProps {
   playerCustomization: SnakeCustomization;
   localPlayerId: string;
   bluetoothDevice: BluetoothDeviceInfo | null;
+  bluetoothGamepads: BluetoothDeviceInfo[];
   bluetoothStatusMsg: string | null;
   bluetoothScanning: boolean;
   roomState: RoomLobbyState | null;
@@ -472,6 +514,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
   playerCustomization,
   localPlayerId,
   bluetoothDevice,
+  bluetoothGamepads,
   bluetoothStatusMsg,
   bluetoothScanning,
   roomState,
@@ -838,33 +881,49 @@ export const Overlays: React.FC<OverlaysProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-white/[0.08]">
+                <div className="pt-3 border-t border-white/[0.08] flex flex-col gap-3">
+                  <div className="flex items-center gap-3.5 bg-black/30 border border-white/[0.08] rounded-xl p-3">
+                    <RoomQrCode
+                      url={`${window.location.origin}/?room=${roomState.code}`}
+                      code={roomState.code}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-white">
+                        Scan QR or Enter Room Code to Join
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                        Friends nearby on Wi-Fi, Hotspot, or Bluetooth tethering can scan this code or open Multiplayer and pick{' '}
+                        <strong className="text-amber-300 font-mono">{roomState.code}</strong> under Nearby Rooms.
+                      </p>
+                    </div>
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex items-start gap-2.5 min-w-0">
                       <Bluetooth className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-white">
-                          Bluetooth & Wireless Link
+                          Bluetooth Controller & BLE Link
                         </div>
                         <div className="text-[11px] text-slate-400">
                           {bluetoothDevice?.connected
-                            ? `Paired: ${bluetoothDevice.name}${
+                            ? `Active: ${bluetoothDevice.name}${
                                 bluetoothDevice.batteryLevel !== undefined
                                   ? ` · ${bluetoothDevice.batteryLevel}%`
                                   : ''
                               }`
-                            : 'Pair a Bluetooth controller / BLE device or share Room Code with nearby phones'}
+                            : 'Pair a Bluetooth controller in device Settings (press any button) or scan a BLE device'}
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      {bluetoothDevice?.connected ? (
+                      {bluetoothDevice?.connected && bluetoothDevice.kind === 'BLE' ? (
                         <button
                           type="button"
                           onClick={onDisconnectBluetooth}
                           className={`min-h-[34px] px-3 py-1.5 text-xs font-medium bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/[0.1] rounded-lg cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
                         >
-                          Unpair
+                          Unpair BLE
                         </button>
                       ) : (
                         <button
@@ -880,7 +939,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                     </div>
                   </div>
                   {bluetoothStatusMsg && (
-                    <p className="mt-2 text-[11px] text-slate-300">{bluetoothStatusMsg}</p>
+                    <p className="text-[11px] text-slate-300">{bluetoothStatusMsg}</p>
                   )}
                 </div>
               </div>
@@ -1597,6 +1656,17 @@ export const Overlays: React.FC<OverlaysProps> = ({
                               ))}
                             </div>
                           </div>
+
+                          <div className="sm:col-span-2 flex items-center justify-between gap-2 text-[11px] text-slate-300 bg-black/25 border border-white/[0.06] rounded-lg px-2.5 py-1.5">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Bluetooth className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                              {bluetoothGamepads.length >= 2
+                                ? `Dual Bluetooth Controllers Active: ${bluetoothGamepads[0].name} (P1) & ${bluetoothGamepads[1].name} (P2)`
+                                : bluetoothGamepads.length === 1
+                                ? `Bluetooth Controller Active (P1): ${bluetoothGamepads[0].name} · Pair a 2nd for P2`
+                                : 'Pair 1 or 2 Bluetooth controllers in device Settings (press any button to activate)'}
+                            </span>
+                          </div>
                         </div>
                       )}
 
@@ -1847,7 +1917,7 @@ export const Overlays: React.FC<OverlaysProps> = ({
                           <div className="flex items-center gap-2 min-w-0">
                             <Bluetooth className="w-4 h-4 text-sky-400 shrink-0" />
                             <span className="text-xs font-semibold text-white truncate">
-                              Bluetooth & Nearby Room Link
+                              Bluetooth Controllers & Wireless Link
                             </span>
                             <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 whitespace-nowrap">
                               ·{' '}
@@ -1862,20 +1932,20 @@ export const Overlays: React.FC<OverlaysProps> = ({
                                 'Connecting...'
                               ) : (
                                 <>
-                                  <span className="text-rose-300">Connection Lost</span>
+                                  <span className="text-rose-300">HTTP Sync</span>
                                   <button
                                     type="button"
                                     onClick={onReconnectMultiplayer}
                                     className={`px-1.5 py-0.5 text-[10px] font-semibold bg-white/[0.08] hover:bg-white/[0.16] text-amber-300 rounded cursor-pointer ${FOCUS_RING}`}
                                   >
-                                    Retry
+                                    Retry WS
                                   </button>
                                 </>
                               )}
                             </span>
                           </div>
 
-                          {bluetoothDevice?.connected ? (
+                          {bluetoothDevice?.connected && bluetoothDevice.kind === 'BLE' ? (
                             <button
                               type="button"
                               onClick={onDisconnectBluetooth}
@@ -1896,8 +1966,36 @@ export const Overlays: React.FC<OverlaysProps> = ({
                           )}
                         </div>
 
+                        <div className="text-[11px] text-slate-400 leading-relaxed flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            {bluetoothGamepads.length >= 2
+                              ? `2 Bluetooth gamepads active for 2P Duel or Mega! `
+                              : bluetoothGamepads.length === 1
+                              ? `Bluetooth gamepad ready (${bluetoothGamepads[0].name}). `
+                              : ''}
+                            To play phone-to-phone (including over Bluetooth tethering or Hotspot), host a room below and join via Nearby Radar, Room Code, or Lobby QR Code.
+                          </span>
+                          {isEmbeddedIframe() && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                copyTextToClipboard(window.location.href).then((ok) => {
+                                  if (ok) {
+                                    setCopiedCode(true);
+                                    window.setTimeout(() => setCopiedCode(false), 1800);
+                                  }
+                                });
+                              }}
+                              className={`inline-flex items-center gap-1 px-2 py-1 text-[10px] font-medium bg-white/[0.06] hover:bg-white/[0.12] text-slate-200 border border-white/[0.1] rounded cursor-pointer whitespace-nowrap ${FOCUS_RING}`}
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>{copiedCode ? 'URL Copied' : 'Copy Direct URL'}</span>
+                            </button>
+                          )}
+                        </div>
+
                         {bluetoothStatusMsg && (
-                          <div className="text-[11px] text-slate-300 leading-relaxed">
+                          <div className="text-[11px] text-sky-200 bg-sky-500/10 border border-sky-400/25 rounded-lg px-2.5 py-1.5 leading-relaxed">
                             {bluetoothStatusMsg}
                           </div>
                         )}

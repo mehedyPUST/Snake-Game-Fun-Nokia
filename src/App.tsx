@@ -38,9 +38,9 @@ import {
 } from './types/game';
 import {
   disconnectBluetoothDevice,
-  getConnectedBluetoothGamepad,
+  getConnectedBluetoothGamepads,
   pairBluetoothDevice,
-  pollGamepadDirection,
+  pollGamepadDirections,
 } from './utils/bluetooth';
 import { ConnectionPhase, multiplayerClient } from './utils/multiplayerClient';
 import { soundFX } from './utils/sound';
@@ -90,9 +90,11 @@ export default function App() {
   const [roomState, setRoomState] = useState<RoomLobbyState | null>(null);
   const [nearbyRooms, setNearbyRooms] = useState<NearbyRoomSummary[]>([]);
   const [roomError, setRoomError] = useState<string | null>(null);
-  const [bluetoothDevice, setBluetoothDevice] = useState<BluetoothDeviceInfo | null>(() =>
-    getConnectedBluetoothGamepad()
+  const [bluetoothGamepads, setBluetoothGamepads] = useState<BluetoothDeviceInfo[]>(() =>
+    getConnectedBluetoothGamepads()
   );
+  const [bleDevice, setBleDevice] = useState<BluetoothDeviceInfo | null>(null);
+  const bluetoothDevice = bleDevice ?? bluetoothGamepads[0] ?? null;
   const [bluetoothStatusMsg, setBluetoothStatusMsg] = useState<string | null>(null);
   const [bluetoothScanning, setBluetoothScanning] = useState<boolean>(false);
 
@@ -142,6 +144,7 @@ export default function App() {
   const megaStatsRef = useRef<MegaStats>(megaStats);
   const megaRecordedForMatchRef = useRef<boolean>(false);
   const lastGamepadDirRef = useRef<Direction | null>(null);
+  const lastGamepad2DirRef = useRef<Direction | null>(null);
   const profileSyncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -191,28 +194,68 @@ export default function App() {
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  // Listen for wireless Bluetooth gamepads
+  // Detect OS-paired Bluetooth wireless gamepads (including dual 2P controllers)
   useEffect(() => {
+    const refreshPads = () => {
+      const pads = getConnectedBluetoothGamepads();
+      setBluetoothGamepads((prev) => {
+        if (
+          prev.length === pads.length &&
+          prev.every((p, idx) => p.id === pads[idx]?.id && p.name === pads[idx]?.name)
+        ) {
+          return prev;
+        }
+        return pads;
+      });
+      return pads;
+    };
+
     const onGamepadConnected = () => {
-      const pad = getConnectedBluetoothGamepad();
-      if (pad) {
-        setBluetoothDevice(pad);
-        setBluetoothStatusMsg(`Wireless controller active: ${pad.name}`);
+      const pads = refreshPads();
+      if (pads.length >= 2) {
+        setBluetoothStatusMsg(`2 Bluetooth controllers ready for P1 & P2.`);
+      } else if (pads[0]) {
+        setBluetoothStatusMsg(`Bluetooth controller active: ${pads[0].name}`);
       }
     };
     const onGamepadDisconnected = () => {
-      const pad = getConnectedBluetoothGamepad();
-      if (!pad) {
-        setBluetoothDevice((prev) => (prev?.kind === 'GAMEPAD' ? null : prev));
-      }
+      refreshPads();
     };
+
     window.addEventListener('gamepadconnected', onGamepadConnected);
     window.addEventListener('gamepaddisconnected', onGamepadDisconnected);
+
+    const pollTimer =
+      gameState === 'TITLE_MENU' || gameState === 'LOBBY'
+        ? window.setInterval(refreshPads, 650)
+        : null;
+
     return () => {
       window.removeEventListener('gamepadconnected', onGamepadConnected);
       window.removeEventListener('gamepaddisconnected', onGamepadDisconnected);
+      if (pollTimer !== null) window.clearInterval(pollTimer);
     };
-  }, []);
+  }, [gameState]);
+
+  // Auto-scan nearby open rooms while on Multiplayer tab & keep lobby/match synced if WS/SSE is offline
+  useEffect(() => {
+    if (gameState !== 'TITLE_MENU' || settings.mode !== 'MEGA' || !isOnline) return;
+    multiplayerClient.requestNearbyRooms();
+    const timer = window.setInterval(() => {
+      multiplayerClient.requestNearbyRooms();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [gameState, settings.mode, isOnline]);
+
+  useEffect(() => {
+    if (!roomState || wsConnected || !isOnline) return;
+    if (gameState !== 'LOBBY' && gameState !== 'COUNTDOWN' && gameState !== 'PLAYING') return;
+    const intervalMs = gameState === 'PLAYING' ? 160 : 1200;
+    const timer = window.setInterval(() => {
+      multiplayerClient.syncRoomState(roomState.code);
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [roomState, wsConnected, isOnline, gameState]);
 
   const syncHudFromWorld = useCallback(() => {
     const w = worldRef.current;
@@ -434,11 +477,12 @@ export default function App() {
     });
 
     if (typeof navigator === 'undefined' || navigator.onLine) {
-      multiplayerClient.connect().then(() => {
-        const params = new URLSearchParams(window.location.search);
-        const inviteRoom = params.get('room');
-        if (inviteRoom && inviteRoom.trim()) {
-          const cleanCode = inviteRoom.trim().toUpperCase();
+      multiplayerClient.connect().catch(() => {});
+      const params = new URLSearchParams(window.location.search);
+      const inviteRoom = params.get('room');
+      if (inviteRoom && inviteRoom.trim()) {
+        const cleanCode = inviteRoom.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (cleanCode) {
           setSettings((prev) => ({ ...prev, mode: 'MEGA' }));
           multiplayerClient
             .joinRoom({
@@ -452,7 +496,7 @@ export default function App() {
               setRoomError(msg);
             });
         }
-      }).catch(() => {});
+      }
     }
 
     return () => {
@@ -579,14 +623,21 @@ export default function App() {
       const mode = settingsRef.current.mode;
       const isOnlineMega = mode === 'MEGA' && roomStateRef.current !== null;
 
-      // Poll Bluetooth wireless controller if connected
+      // Poll Bluetooth wireless controllers (supports 1P/Mega + dual 2P controllers)
       if (state === 'PLAYING') {
-        const padDir = pollGamepadDirection();
-        if (padDir && padDir !== lastGamepadDirRef.current) {
-          lastGamepadDirRef.current = padDir;
-          handlePlayerTurn(1, padDir);
-        } else if (!padDir) {
+        const { p1: pad1Dir, p2: pad2Dir } = pollGamepadDirections();
+        if (pad1Dir && pad1Dir !== lastGamepadDirRef.current) {
+          lastGamepadDirRef.current = pad1Dir;
+          handlePlayerTurn(1, pad1Dir);
+        } else if (!pad1Dir) {
           lastGamepadDirRef.current = null;
+        }
+
+        if (pad2Dir && pad2Dir !== lastGamepad2DirRef.current) {
+          lastGamepad2DirRef.current = pad2Dir;
+          handlePlayerTurn(mode === '2P' ? 2 : 1, pad2Dir);
+        } else if (!pad2Dir) {
+          lastGamepad2DirRef.current = null;
         }
       }
 
@@ -820,25 +871,32 @@ export default function App() {
     setBluetoothScanning(true);
     setBluetoothStatusMsg(null);
     try {
-      const dev = await pairBluetoothDevice(() => {
-        setBluetoothDevice(null);
-        setBluetoothStatusMsg('Bluetooth device disconnected.');
-        if (roomState) {
-          multiplayerClient.updateProfile({
-            name: playerName,
-            skin: playerCustomization.skin,
-            customization: playerCustomization,
-            bluetoothLabel: undefined,
-          });
-        }
-      });
-      setBluetoothDevice(dev);
+      const dev = await pairBluetoothDevice(
+        () => {
+          setBleDevice(null);
+          setBluetoothStatusMsg('Bluetooth BLE device disconnected.');
+          if (roomStateRef.current) {
+            multiplayerClient.updateProfile({
+              name: playerNameRef.current,
+              skin: playerCustomizationRef.current.skin,
+              customization: playerCustomizationRef.current,
+              bluetoothLabel: undefined,
+            });
+          }
+        },
+        (dir) => handlePlayerTurn(1, dir)
+      );
+      if (dev.kind === 'BLE') {
+        setBleDevice(dev);
+      } else {
+        setBluetoothGamepads(getConnectedBluetoothGamepads());
+      }
       setBluetoothStatusMsg(`Connected to ${dev.name} via Bluetooth.`);
-      if (roomState) {
+      if (roomStateRef.current) {
         multiplayerClient.updateProfile({
-          name: playerName,
-          skin: playerCustomization.skin,
-          customization: playerCustomization,
+          name: playerNameRef.current,
+          skin: playerCustomizationRef.current.skin,
+          customization: playerCustomizationRef.current,
           bluetoothLabel: dev.name,
         });
       }
@@ -848,22 +906,26 @@ export default function App() {
     } finally {
       setBluetoothScanning(false);
     }
-  }, [playerName, playerCustomization, roomState]);
+  }, [handlePlayerTurn]);
 
   const handleDisconnectBluetooth = useCallback(() => {
     soundFX.playMenuClick();
     disconnectBluetoothDevice();
-    setBluetoothDevice(null);
-    setBluetoothStatusMsg('Bluetooth device unpaired.');
-    if (roomState) {
+    setBleDevice(null);
+    setBluetoothStatusMsg(
+      bluetoothGamepads.length > 0
+        ? 'BLE device unpaired (OS Bluetooth gamepad remains active until disconnected in system Settings).'
+        : 'Bluetooth device unpaired.'
+    );
+    if (roomStateRef.current) {
       multiplayerClient.updateProfile({
-        name: playerName,
-        skin: playerCustomization.skin,
-        customization: playerCustomization,
-        bluetoothLabel: undefined,
+        name: playerNameRef.current,
+        skin: playerCustomizationRef.current.skin,
+        customization: playerCustomizationRef.current,
+        bluetoothLabel: bluetoothGamepads[0]?.name,
       });
     }
-  }, [playerName, playerCustomization, roomState]);
+  }, [bluetoothGamepads]);
 
   const handleStartInstantMega = useCallback(() => {
     soundFX.playMenuClick();
@@ -1142,6 +1204,7 @@ export default function App() {
           playerCustomization={playerCustomization}
           localPlayerId={effectiveLocalPlayerId}
           bluetoothDevice={bluetoothDevice}
+          bluetoothGamepads={bluetoothGamepads}
           bluetoothStatusMsg={bluetoothStatusMsg}
           bluetoothScanning={bluetoothScanning}
           roomState={roomState}
