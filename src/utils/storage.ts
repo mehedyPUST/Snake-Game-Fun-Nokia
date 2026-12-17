@@ -109,10 +109,15 @@ export function loadPrefs(): UserPrefs {
     const rawFruit = parsed.settings?.fruit;
     const validFruits = ['APPLE', 'CHERRY', 'STRAWBERRY', 'BANANA', 'WATERMELON', 'GRAPES', 'PINEAPPLE', 'MIXED'];
     const sanitizedFruit = validFruits.includes(rawFruit) ? rawFruit : DEFAULT_SETTINGS.fruit;
+    const rawScheme = parsed.controlScheme;
+    const sanitizedScheme: ControlScheme =
+      rawScheme === 'DPAD' || rawScheme === 'JOYSTICK' || rawScheme === 'SWIPE'
+        ? rawScheme
+        : 'SWIPE';
     return {
       muted: Boolean(parsed.muted),
       crtEnabled: parsed.crtEnabled !== undefined ? Boolean(parsed.crtEnabled) : true,
-      controlScheme: parsed.controlScheme === 'DPAD' ? 'DPAD' : 'SWIPE',
+      controlScheme: sanitizedScheme,
       settings: {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings || {}),

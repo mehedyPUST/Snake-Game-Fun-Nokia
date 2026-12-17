@@ -380,11 +380,31 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             type="button"
             onClick={onToggleControlScheme}
             className={`inline-flex items-center justify-center gap-1 min-h-[34px] px-2 sm:px-2.5 py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase} ${focusRing}`}
-            title={controlScheme === 'DPAD' ? 'Switch to Swipe Controls' : 'Show On-Screen D-Pad'}
-            aria-label="Toggle On-Screen D-Pad"
+            title={
+              controlScheme === 'SWIPE'
+                ? 'Flow Swipe Active — Switch to Arc Stick'
+                : controlScheme === 'JOYSTICK'
+                ? 'Arc Stick Active — Switch to Cyber Pad'
+                : 'Cyber Pad Active — Switch to Flow Swipe'
+            }
+            aria-label="Cycle Touch Control Mode"
           >
-            <Gamepad2 className={`w-3.5 h-3.5 ${controlScheme === 'DPAD' ? 'text-amber-400' : ''}`} />
-            <span className="hidden lg:inline">{controlScheme === 'DPAD' ? 'D-Pad' : 'Swipe'}</span>
+            <Gamepad2
+              className={`w-3.5 h-3.5 ${
+                controlScheme === 'JOYSTICK'
+                  ? 'text-sky-400'
+                  : controlScheme === 'DPAD'
+                  ? 'text-amber-400'
+                  : ''
+              }`}
+            />
+            <span className="hidden lg:inline">
+              {controlScheme === 'JOYSTICK'
+                ? 'Stick'
+                : controlScheme === 'DPAD'
+                ? 'Pad'
+                : 'Swipe'}
+            </span>
           </button>
         )}
 

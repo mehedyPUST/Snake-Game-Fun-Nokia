@@ -1160,7 +1160,9 @@ export default function App() {
         onToggleFullscreen={handleToggleFullscreen}
         onToggleControlScheme={() => {
           soundFX.playMenuClick();
-          setControlScheme((c) => (c === 'DPAD' ? 'SWIPE' : 'DPAD'));
+          setControlScheme((c) =>
+            c === 'SWIPE' ? 'JOYSTICK' : c === 'JOYSTICK' ? 'DPAD' : 'SWIPE'
+          );
         }}
         onTogglePause={handleTogglePause}
         onOpenMenu={handleOpenMenu}

@@ -357,15 +357,167 @@ interface OverlaysProps {
   onSaveInitials: (initials: string) => void;
 }
 
+const ArcadeStickCluster: React.FC<{
+  label?: string;
+  player?: 1 | 2;
+  onDirection: (dir: Direction) => void;
+}> = ({ label, player = 1, onDirection }) => {
+  const baseRef = useRef<HTMLDivElement | null>(null);
+  const activePointerRef = useRef<number | null>(null);
+  const lastDirRef = useRef<Direction | null>(null);
+  const [activeDir, setActiveDir] = useState<Direction | null>(null);
+  const [knob, setKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const maxRadius = 38;
+  const deadzone = 11;
+
+  const isP2 = player === 2;
+  const labelColor = isP2 ? 'text-sky-300' : 'text-amber-300';
+  const activeSectorColor = isP2 ? 'text-sky-300 drop-shadow-[0_0_8px_rgba(56,189,248,0.85)]' : 'text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.85)]';
+  const puckStyle = isP2
+    ? 'bg-gradient-to-br from-sky-300 to-sky-500 border-sky-200/80 shadow-[0_0_18px_rgba(56,189,248,0.55)]'
+    : 'bg-gradient-to-br from-amber-300 to-amber-500 border-amber-200/80 shadow-[0_0_18px_rgba(251,191,36,0.55)]';
+  const ringBorder = activeDir
+    ? isP2
+      ? 'border-sky-400/65 shadow-[0_0_24px_rgba(56,189,248,0.22)]'
+      : 'border-amber-400/65 shadow-[0_0_24px_rgba(251,191,36,0.22)]'
+    : 'border-white/[0.15]';
+
+  const processPoint = (clientX: number, clientY: number) => {
+    const el = baseRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+
+    const clamped = Math.min(dist, maxRadius);
+    const ratio = dist > 0 ? clamped / dist : 0;
+    setKnob({ x: dx * ratio, y: dy * ratio });
+
+    if (dist < deadzone) return;
+    const dir: Direction =
+      Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP';
+    if (dir !== lastDirRef.current) {
+      lastDirRef.current = dir;
+      setActiveDir(dir);
+      try {
+        navigator.vibrate?.(8);
+      } catch {
+        // Ignore on unsupported devices
+      }
+      onDirection(dir);
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    activePointerRef.current = e.pointerId;
+    lastDirRef.current = null;
+    processPoint(e.clientX, e.clientY);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    const events = e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent];
+    for (const ev of events) {
+      processPoint(ev.clientX, ev.clientY);
+    }
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerRef.current !== e.pointerId) return;
+    e.stopPropagation();
+    activePointerRef.current = null;
+    lastDirRef.current = null;
+    setActiveDir(null);
+    setKnob({ x: 0, y: 0 });
+  };
+
+  return (
+    <div className="flex flex-col items-center gap-1 pointer-events-auto touch-none select-none">
+      {label && (
+        <span className={`text-[11px] font-mono font-bold tracking-wider ${labelColor}`}>
+          {label}
+        </span>
+      )}
+      <div
+        ref={baseRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerEnd}
+        onPointerCancel={handlePointerEnd}
+        onContextMenu={(e) => e.preventDefault()}
+        className={`relative w-[136px] h-[136px] sm:w-[148px] sm:h-[148px] rounded-full bg-[#0A0F1A]/75 backdrop-blur-md border-2 transition-colors touch-none select-none cursor-grab active:cursor-grabbing ${ringBorder}`}
+      >
+        {/* Subtle 4-quadrant diagonal sector guides */}
+        <div
+          className="absolute inset-4 rounded-full border border-white/[0.06] pointer-events-none"
+          aria-hidden="true"
+        />
+        <div
+          className="absolute inset-0 flex items-center justify-center pointer-events-none"
+          aria-hidden="true"
+        >
+          <div className="w-[74%] h-px bg-white/[0.06] rotate-45" />
+        </div>
+        <div
+          className="absolute inset-0 flex items-center justify-center pointer-events-none"
+          aria-hidden="true"
+        >
+          <div className="w-[74%] h-px bg-white/[0.06] -rotate-45" />
+        </div>
+
+        {/* Illuminated Cardinal Indicators */}
+        <ArrowUp
+          className={`w-4 h-4 absolute top-2.5 left-1/2 -translate-x-1/2 pointer-events-none transition-colors ${
+            activeDir === 'UP' ? activeSectorColor : 'text-white/30'
+          }`}
+        />
+        <ArrowDown
+          className={`w-4 h-4 absolute bottom-2.5 left-1/2 -translate-x-1/2 pointer-events-none transition-colors ${
+            activeDir === 'DOWN' ? activeSectorColor : 'text-white/30'
+          }`}
+        />
+        <ArrowLeft
+          className={`w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
+            activeDir === 'LEFT' ? activeSectorColor : 'text-white/30'
+          }`}
+        />
+        <ArrowRight
+          className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
+            activeDir === 'RIGHT' ? activeSectorColor : 'text-white/30'
+          }`}
+        />
+
+        {/* Spring-Magnetic Thumb Puck */}
+        <div
+          style={{
+            transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`,
+          }}
+          className={`absolute top-1/2 left-1/2 w-12 h-12 rounded-full border flex items-center justify-center pointer-events-none transition-transform duration-75 ${puckStyle}`}
+        >
+          <span className="w-3.5 h-3.5 rounded-full bg-white/90 shadow-sm" />
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const DPadCluster: React.FC<{
   label?: string;
+  player?: 1 | 2;
   accentClass?: string;
   onDirection: (dir: Direction) => void;
-}> = ({ label, accentClass = 'text-amber-300', onDirection }) => {
+}> = ({ label, player = 1, accentClass = 'text-amber-300', onDirection }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
   const activePointerRef = useRef<number | null>(null);
   const lastDirRef = useRef<Direction | null>(null);
   const [activeDir, setActiveDir] = useState<Direction | null>(null);
+  const isP2 = player === 2;
 
   const resolveDirection = (clientX: number, clientY: number): Direction | null => {
     const el = padRef.current;
@@ -421,17 +573,23 @@ const DPadCluster: React.FC<{
     setActiveDir(null);
   };
 
+  const activeCls = isP2
+    ? 'bg-sky-400/35 border-sky-300 text-sky-100 scale-95 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
+    : 'bg-amber-400/35 border-amber-300 text-amber-100 scale-95 shadow-[0_0_16px_rgba(251,191,36,0.45)]';
+
   const btnCls = (dir: Direction) =>
-    `w-[52px] h-[52px] sm:w-14 sm:h-14 rounded-xl border flex items-center justify-center shadow-lg backdrop-blur-sm touch-none select-none transition-transform cursor-pointer ${
+    `w-[44px] h-[44px] sm:w-[48px] sm:h-[48px] rounded-full border flex items-center justify-center backdrop-blur-sm touch-none select-none transition-all cursor-pointer ${
       activeDir === dir
-        ? 'bg-amber-400/35 border-amber-300 text-amber-200 scale-95'
-        : 'bg-[#0B0E16]/82 hover:bg-[#171E2E]/90 border-white/[0.14] text-white'
+        ? activeCls
+        : 'bg-[#121826]/88 hover:bg-[#1B2336] border-white/[0.14] text-slate-100 shadow-md'
     }`;
 
   return (
     <div className="flex flex-col items-center gap-1 pointer-events-auto touch-none select-none">
       {label && (
-        <span className={`text-[11px] font-mono font-bold mb-0.5 ${accentClass}`}>{label}</span>
+        <span className={`text-[11px] font-mono font-bold tracking-wider ${accentClass}`}>
+          {label}
+        </span>
       )}
       <div
         ref={padRef}
@@ -440,7 +598,13 @@ const DPadCluster: React.FC<{
         onPointerUp={handlePointerUpOrCancel}
         onPointerCancel={handlePointerUpOrCancel}
         onContextMenu={(e) => e.preventDefault()}
-        className="flex flex-col items-center gap-1 touch-none select-none p-1 rounded-2xl bg-[#0B0E16]/35 border border-white/[0.06]"
+        className={`relative flex flex-col items-center justify-center gap-1 touch-none select-none p-2.5 rounded-full bg-[#090E18]/76 backdrop-blur-md border-2 shadow-[0_10px_32px_rgba(0,0,0,0.5)] transition-colors ${
+          activeDir
+            ? isP2
+              ? 'border-sky-400/60'
+              : 'border-amber-400/60'
+            : 'border-white/[0.14]'
+        }`}
       >
         <button
           type="button"
@@ -463,8 +627,16 @@ const DPadCluster: React.FC<{
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="w-[52px] h-[52px] sm:w-14 sm:h-14 rounded-xl bg-black/25 border border-white/[0.06] flex items-center justify-center">
-            <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+          <div className="w-[36px] h-[36px] sm:w-[40px] sm:h-[40px] rounded-full bg-black/40 border border-white/[0.08] flex items-center justify-center">
+            <span
+              className={`w-2.5 h-2.5 rounded-full transition-colors ${
+                activeDir
+                  ? isP2
+                    ? 'bg-sky-300 shadow-[0_0_8px_#38BDF8]'
+                    : 'bg-amber-300 shadow-[0_0_8px_#FBBF24]'
+                  : 'bg-white/25'
+              }`}
+            />
           </div>
           <button
             type="button"
@@ -692,11 +864,12 @@ export const Overlays: React.FC<OverlaysProps> = ({
     );
   }
 
-  // Active Gameplay Overlays: D-Pad + Mega Spectate Notice
+  // Active Gameplay Overlays: Arc Stick / Cyber Pad + Mega Spectate Notice
   if (gameState === 'PLAYING') {
     const showSpectate = settings.mode === 'MEGA' && localEliminatedInMega;
+    const showStick = controlScheme === 'JOYSTICK';
     const showDpad = controlScheme === 'DPAD';
-    if (!showSpectate && !showDpad) return null;
+    if (!showSpectate && !showStick && !showDpad) return null;
 
     return (
       <>
@@ -713,24 +886,49 @@ export const Overlays: React.FC<OverlaysProps> = ({
           </div>
         )}
 
+        {showStick && (
+          <div className="absolute inset-x-4 bottom-4 z-10 pointer-events-none flex items-end justify-between">
+            {settings.mode === '2P' ? (
+              <>
+                <ArcadeStickCluster
+                  label="P1"
+                  player={1}
+                  onDirection={(d) => onDpadTurn(1, d)}
+                />
+                <ArcadeStickCluster
+                  label="P2"
+                  player={2}
+                  onDirection={(d) => onDpadTurn(2, d)}
+                />
+              </>
+            ) : (
+              <div className="ml-auto">
+                <ArcadeStickCluster player={1} onDirection={(d) => onDpadTurn(1, d)} />
+              </div>
+            )}
+          </div>
+        )}
+
         {showDpad && (
           <div className="absolute inset-x-4 bottom-4 z-10 pointer-events-none flex items-end justify-between">
             {settings.mode === '2P' ? (
               <>
                 <DPadCluster
                   label="P1"
+                  player={1}
                   accentClass="text-amber-300"
                   onDirection={(d) => onDpadTurn(1, d)}
                 />
                 <DPadCluster
                   label="P2"
+                  player={2}
                   accentClass="text-sky-300"
                   onDirection={(d) => onDpadTurn(2, d)}
                 />
               </>
             ) : (
               <div className="ml-auto">
-                <DPadCluster onDirection={(d) => onDpadTurn(1, d)} />
+                <DPadCluster player={1} onDirection={(d) => onDpadTurn(1, d)} />
               </div>
             )}
           </div>
@@ -747,14 +945,18 @@ export const Overlays: React.FC<OverlaysProps> = ({
         </div>
         <p className="mt-3 text-xs sm:text-sm font-medium text-white bg-[#0B0E16]/85 backdrop-blur-sm px-4 py-2 rounded-lg border border-white/[0.12] text-center max-w-md">
           {settings.mode === '2P'
-            ? controlScheme === 'DPAD'
-              ? 'Tap On-Screen D-Pads or Use W A S D & Arrows'
-              : 'Swipe Left / Right Half or Use W A S D & Arrows'
+            ? controlScheme === 'JOYSTICK'
+              ? 'Steer Split Arc Sticks or Use W A S D & Arrows'
+              : controlScheme === 'DPAD'
+              ? 'Slide Cyber Pads or Use W A S D & Arrows'
+              : 'Flow Swipe Left / Right Half or Use W A S D & Arrows'
             : settings.mode === 'MEGA'
             ? 'Massive Arena · Survive & Outscore Rivals for 1st, 2nd, 3rd'
+            : controlScheme === 'JOYSTICK'
+            ? 'Steer Arc Stick or Arrow Keys / W A S D'
             : controlScheme === 'DPAD'
-            ? 'Use On-Screen D-Pad or Arrow Keys / W A S D'
-            : 'Swipe Anywhere or Use Arrow Keys / W A S D'}
+            ? 'Slide Cyber Pad or Arrow Keys / W A S D'
+            : 'Flow Swipe Anywhere or Use Arrow Keys / W A S D'}
         </p>
       </div>
     );
@@ -1576,29 +1778,27 @@ export const Overlays: React.FC<OverlaysProps> = ({
                           <div className="text-xs font-medium text-slate-300 mb-1.5">
                             Touch Controls
                           </div>
-                          <div className="grid grid-cols-2 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
-                            <button
-                              type="button"
-                              onClick={() => onChangeControlScheme('SWIPE')}
-                              className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
-                                controlScheme === 'SWIPE'
-                                  ? 'bg-white/[0.13] text-white'
-                                  : 'text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              Swipe Screen
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onChangeControlScheme('DPAD')}
-                              className={`min-h-[36px] py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${FOCUS_RING} ${
-                                controlScheme === 'DPAD'
-                                  ? 'bg-white/[0.13] text-white'
-                                  : 'text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              On-Screen D-Pad
-                            </button>
+                          <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 border border-white/[0.07] rounded-lg">
+                            {(
+                              [
+                                { id: 'SWIPE', label: 'Flow Swipe' },
+                                { id: 'JOYSTICK', label: 'Arc Stick' },
+                                { id: 'DPAD', label: 'Cyber Pad' },
+                              ] as { id: ControlScheme; label: string }[]
+                            ).map((mode) => (
+                              <button
+                                key={mode.id}
+                                type="button"
+                                onClick={() => onChangeControlScheme(mode.id)}
+                                className={`min-h-[36px] px-1.5 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${FOCUS_RING} ${
+                                  controlScheme === mode.id
+                                    ? 'bg-amber-400/20 text-amber-200'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {mode.label}
+                              </button>
+                            ))}
                           </div>
                         </div>
                       </div>
@@ -2092,21 +2292,29 @@ export const Overlays: React.FC<OverlaysProps> = ({
                       <>
                         <span>
                           <strong className="text-lime-400">P1</strong>{' '}
-                          {controlScheme === 'DPAD' ? 'Left D-Pad or W A S D' : 'Swipe Left or W A S D'}
+                          {controlScheme === 'JOYSTICK'
+                            ? 'Left Arc Stick or W A S D'
+                            : controlScheme === 'DPAD'
+                            ? 'Left Cyber Pad or W A S D'
+                            : 'Flow Swipe Left or W A S D'}
                         </span>
                         <span>
                           <strong className="text-sky-400">P2</strong>{' '}
-                          {controlScheme === 'DPAD' ? 'Right D-Pad or Arrows' : 'Swipe Right or Arrows'}
+                          {controlScheme === 'JOYSTICK'
+                            ? 'Right Arc Stick or Arrows'
+                            : controlScheme === 'DPAD'
+                            ? 'Right Cyber Pad or Arrows'
+                            : 'Flow Swipe Right or Arrows'}
                         </span>
                       </>
                     ) : settings.mode === 'MEGA' ? (
                       <>
-                        <span>Steer: Swipe, D-Pad, Arrow / W A S D, or Bluetooth Gamepad</span>
+                        <span>Steer: Flow Swipe, Arc Stick, Cyber Pad, Keys, or Bluetooth</span>
                         <span className="font-mono text-amber-300">Crash Drops +20 Loot</span>
                       </>
                     ) : (
                       <>
-                        <span>Steer: Swipe screen, D-Pad, or Arrow / W A S D keys</span>
+                        <span>Steer: Flow Swipe, Arc Stick, Cyber Pad, or Arrow / W A S D</span>
                         <span className="font-mono text-amber-300">
                           {settings.powerUpsEnabled
                             ? 'Combo Streaks + Power-Up Orbs'

@@ -35,6 +35,7 @@ interface ActiveJoystick {
   player: 1 | 2;
   lastDir: Direction | null;
   hasTurned: boolean;
+  trail: { x: number; y: number; ts: number }[];
 }
 
 interface SwipeRipple {
@@ -44,6 +45,15 @@ interface SwipeRipple {
   player: 1 | 2;
   life: number;
   maxLife: number;
+}
+
+interface WorldShockwave {
+  x: number;
+  y: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  radiusCells: number;
 }
 
 export interface SnakeThemeColors {
@@ -299,9 +309,9 @@ export const PALETTES: Record<DisplayTheme, DisplayPalette> = {
   },
 };
 
-const SWIPE_FIRST_PX = 8;
-const SWIPE_TURN_PX = 10;
-const JOYSTICK_MAX_RADIUS = 26;
+const SWIPE_FIRST_PX = 6;
+const SWIPE_TURN_PX = 8;
+const JOYSTICK_MAX_RADIUS = 32;
 
 export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
   worldRef,
@@ -318,6 +328,8 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
   const sizeRef = useRef<{ width: number; height: number }>({ width: 960, height: 600 });
   const joysticksRef = useRef<Map<number, ActiveJoystick>>(new Map());
   const swipeRipplesRef = useRef<SwipeRipple[]>([]);
+  const shockwavesRef = useRef<WorldShockwave[]>([]);
+  const prevSnakeStatusRef = useRef<Map<number, { score: number; alive: boolean }>>(new Map());
   const animTickRef = useRef<number>(0);
   const cameraRef = useRef<{ x: number; y: number; initialized: boolean }>({
     x: 0,
@@ -434,6 +446,14 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
             targetWorldX = (head.x + 0.5) * cell;
             targetWorldY = (head.y + 0.5) * cell;
           }
+
+          if (spectateTarget.alive) {
+            const lead = cell * 1.4;
+            if (spectateTarget.direction === 'RIGHT') targetWorldX += lead;
+            else if (spectateTarget.direction === 'LEFT') targetWorldX -= lead;
+            else if (spectateTarget.direction === 'DOWN') targetWorldY += lead;
+            else if (spectateTarget.direction === 'UP') targetWorldY -= lead;
+          }
         }
 
         const margin = cell * 3;
@@ -450,8 +470,8 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
           cameraRef.current.y = desiredCamY;
           cameraRef.current.initialized = true;
         } else {
-          cameraRef.current.x += (desiredCamX - cameraRef.current.x) * 0.18;
-          cameraRef.current.y += (desiredCamY - cameraRef.current.y) * 0.18;
+          cameraRef.current.x += (desiredCamX - cameraRef.current.x) * 0.16;
+          cameraRef.current.y += (desiredCamY - cameraRef.current.y) * 0.16;
         }
 
         offsetX = -cameraRef.current.x;
@@ -716,7 +736,65 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         );
       }
 
-      // 8. Particles
+      // Track score gains and crashes to trigger crisp world shockwave rings
+      if (curState === 'PLAYING') {
+        const nextStatus = new Map<number, { score: number; alive: boolean }>();
+        for (const s of world.snakes) {
+          const prevStatus = prevSnakeStatusRef.current.get(s.id);
+          if (prevStatus && s.body.length > 0) {
+            const head = s.body[0];
+            if (prevStatus.alive && !s.alive) {
+              shockwavesRef.current.push({
+                x: head.x + 0.5,
+                y: head.y + 0.5,
+                color: '#FB7185',
+                life: 0,
+                maxLife: 20,
+                radiusCells: 2.3,
+              });
+            } else if (s.score > prevStatus.score) {
+              const delta = s.score - prevStatus.score;
+              shockwavesRef.current.push({
+                x: head.x + 0.5,
+                y: head.y + 0.5,
+                color: delta >= 25 ? '#FBBF24' : '#34D399',
+                life: 0,
+                maxLife: 16,
+                radiusCells: delta >= 25 ? 2.0 : 1.35,
+              });
+            }
+          }
+          nextStatus.set(s.id, { score: s.score, alive: s.alive });
+        }
+        prevSnakeStatusRef.current = nextStatus;
+      } else if (curState === 'TITLE_MENU' || curState === 'COUNTDOWN') {
+        prevSnakeStatusRef.current.clear();
+        shockwavesRef.current = [];
+      }
+
+      // 8. Particles & Expanding Shockwave Rings
+      if (shockwavesRef.current.length > 0) {
+        const activeWaves: WorldShockwave[] = [];
+        for (const wv of shockwavesRef.current) {
+          wv.life += 1;
+          if (wv.life < wv.maxLife) {
+            activeWaves.push(wv);
+            const prog = wv.life / wv.maxLife;
+            const eased = 1 - Math.pow(1 - prog, 2);
+            const rad = (0.35 + eased * wv.radiusCells) * cell;
+            ctx.save();
+            ctx.globalAlpha = (1 - prog) * 0.72;
+            ctx.strokeStyle = wv.color;
+            ctx.lineWidth = Math.max(1.5, cell * 0.09 * (1 - prog * 0.6));
+            ctx.beginPath();
+            ctx.arc(wv.x * cell, wv.y * cell, rad, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+        shockwavesRef.current = activeWaves;
+      }
+
       for (const p of world.particles) {
         const alpha = Math.max(0, 1 - p.life / p.maxLife);
         ctx.globalAlpha = alpha;
@@ -754,6 +832,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
           offsetX,
           offsetY,
           cell,
+          animTick,
           curLocalPid
         );
         if (curState === 'PLAYING') {
@@ -761,9 +840,11 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         }
       }
 
-      // 11. Active sliding-anchor virtual joystick indicator & swipe ripples
+      // 11. Active Flow Swipe neon ribbon, 4-quadrant compass HUD & turn burst ripples
+      const nowMs = performance.now();
       for (const joy of joysticksRef.current.values()) {
-        drawVirtualJoystick(ctx, joy, palette);
+        joy.trail = joy.trail.filter((pt) => nowMs - pt.ts <= 230);
+        drawVirtualJoystick(ctx, joy, palette, nowMs);
       }
 
       if (swipeRipplesRef.current.length > 0) {
@@ -788,6 +869,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         world.screenShake > 0.2 ||
         (world.portals && world.portals.length > 0) ||
         swipeRipplesRef.current.length > 0 ||
+        shockwavesRef.current.length > 0 ||
         joysticksRef.current.size > 0
       ) {
         rafId = requestAnimationFrame(renderFrame);
@@ -834,6 +916,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
     e.currentTarget.setPointerCapture(e.pointerId);
     const localX = e.clientX - rect.left;
     const localY = e.clientY - rect.top;
+    const now = performance.now();
     joysticksRef.current.set(e.pointerId, {
       anchorX: localX,
       anchorY: localY,
@@ -844,12 +927,19 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       player: resolvePlayerForPointer(e.clientX),
       lastDir: null,
       hasTurned: false,
+      trail: [{ x: localX, y: localY, ts: now }],
     });
   };
 
   const processSwipePoint = (joy: ActiveJoystick, localX: number, localY: number) => {
     joy.currentX = localX;
     joy.currentY = localY;
+    const now = performance.now();
+    const lastPt = joy.trail[joy.trail.length - 1];
+    if (!lastPt || Math.hypot(localX - lastPt.x, localY - lastPt.y) >= 3) {
+      joy.trail.push({ x: localX, y: localY, ts: now });
+      if (joy.trail.length > 22) joy.trail.shift();
+    }
 
     const dx = localX - joy.pivotX;
     const dy = localY - joy.pivotY;
@@ -876,9 +966,9 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         joy.hasTurned = true;
         joy.pivotX = localX;
         joy.pivotY = localY;
-      } else if (dist > 14) {
+      } else if (dist > 11) {
         // Slide turn pivot closely behind finger so perpendicular corner turns trigger immediately
-        const keep = 6;
+        const keep = 4;
         const ratio = (dist - keep) / dist;
         joy.pivotX += dx * ratio;
         joy.pivotY += dy * ratio;
@@ -916,7 +1006,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         const localY = e.clientY - rect.top;
         const dx = localX - joy.pivotX;
         const dy = localY - joy.pivotY;
-        if (Math.hypot(dx, dy) >= 6) {
+        if (Math.hypot(dx, dy) >= 5) {
           const dir: Direction =
             Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP';
           onSwipeTurn(joy.player, dir);
@@ -1065,6 +1155,7 @@ function drawMegaMinimap(
   offsetX: number,
   offsetY: number,
   cell: number,
+  animTick: number,
   localPlayerId?: string
 ) {
   const maxMapW = viewW < 640 ? 112 : 160;
@@ -1119,6 +1210,13 @@ function drawMegaMinimap(
     ctx.fill();
 
     if (isLocal) {
+      const ping = ((animTick % 45) / 45);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - ping) * 0.7})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(hx, hy, 4 + ping * 6, 0, Math.PI * 2);
+      ctx.stroke();
+
       ctx.strokeStyle = '#FFFFFF';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -1206,23 +1304,73 @@ function drawMegaTopThree(
 function drawVirtualJoystick(
   ctx: CanvasRenderingContext2D,
   joy: ActiveJoystick,
-  palette: DisplayPalette
+  palette: DisplayPalette,
+  nowMs: number
 ) {
   const rgb = joy.player === 1 ? palette.p1.rippleRgb : palette.p2.rippleRgb;
+  const accentHex = joy.player === 1 ? '#FBBF24' : '#38BDF8';
 
   ctx.save();
-  ctx.strokeStyle = `rgba(${rgb}, 0.35)`;
+
+  // 1. Tapered Neon Flow Swipe Ribbon
+  if (joy.trail.length >= 2) {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 1; i < joy.trail.length; i++) {
+      const p0 = joy.trail[i - 1];
+      const p1 = joy.trail[i];
+      const age = Math.max(0, Math.min(1, 1 - (nowMs - p1.ts) / 230));
+      const frac = i / joy.trail.length;
+      ctx.strokeStyle = `rgba(${rgb}, ${age * frac * 0.65})`;
+      ctx.lineWidth = 2 + frac * 7;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+    }
+  }
+
+  // 2. 4-Quadrant Compass Dial around sliding anchor
   ctx.fillStyle = `rgba(${rgb}, 0.08)`;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = `rgba(${rgb}, 0.34)`;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.arc(joy.anchorX, joy.anchorY, JOYSTICK_MAX_RADIUS, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = `rgba(${rgb}, 0.55)`;
+  const sectors: { dir: Direction; start: number; end: number }[] = [
+    { dir: 'RIGHT', start: -Math.PI / 4, end: Math.PI / 4 },
+    { dir: 'DOWN', start: Math.PI / 4, end: (3 * Math.PI) / 4 },
+    { dir: 'LEFT', start: (3 * Math.PI) / 4, end: (5 * Math.PI) / 4 },
+    { dir: 'UP', start: (-3 * Math.PI) / 4, end: -Math.PI / 4 },
+  ];
+
+  for (const s of sectors) {
+    const active = joy.lastDir === s.dir;
+    ctx.strokeStyle = active ? accentHex : `rgba(${rgb}, 0.28)`;
+    ctx.lineWidth = active ? 3.5 : 1.5;
+    ctx.beginPath();
+    ctx.arc(joy.anchorX, joy.anchorY, JOYSTICK_MAX_RADIUS - 3, s.start + 0.14, s.end - 0.14);
+    ctx.stroke();
+  }
+
+  // 3. Glowing Touch Thumb Puck
+  ctx.fillStyle = `rgba(${rgb}, 0.26)`;
   ctx.beginPath();
-  ctx.arc(joy.currentX, joy.currentY, 10, 0, Math.PI * 2);
+  ctx.arc(joy.currentX, joy.currentY, 15, 0, Math.PI * 2);
   ctx.fill();
+
+  ctx.fillStyle = accentHex;
+  ctx.beginPath();
+  ctx.arc(joy.currentX, joy.currentY, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(joy.currentX, joy.currentY, 3, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.restore();
 }
 
@@ -1232,7 +1380,7 @@ function drawSwipeRipple(
   palette: DisplayPalette
 ) {
   const progress = r.life / r.maxLife;
-  const alpha = (1 - progress) * 0.72;
+  const alpha = (1 - progress) * 0.85;
   const rgb = r.player === 1 ? palette.p1.rippleRgb : palette.p2.rippleRgb;
   const angle =
     r.dir === 'RIGHT'
@@ -1245,17 +1393,33 @@ function drawSwipeRipple(
 
   ctx.save();
   ctx.translate(r.x, r.y);
+
+  // Expanding shockwave ring
+  ctx.strokeStyle = `rgba(${rgb}, ${alpha * 0.55})`;
+  ctx.lineWidth = Math.max(1.2, 2.8 * (1 - progress));
+  ctx.beginPath();
+  ctx.arc(0, 0, 8 + progress * 24, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Double directional chevron burst
   ctx.rotate(angle);
   ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2.8;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const shift = progress * 20;
+  const shift = progress * 22;
   ctx.beginPath();
-  ctx.moveTo(-6 + shift, -10);
+  ctx.moveTo(-5 + shift, -9);
   ctx.lineTo(6 + shift, 0);
-  ctx.lineTo(-6 + shift, 10);
+  ctx.lineTo(-5 + shift, 9);
+  ctx.stroke();
+
+  ctx.globalAlpha = alpha * 0.5;
+  ctx.beginPath();
+  ctx.moveTo(-11 + shift * 0.75, -6);
+  ctx.lineTo(-2 + shift * 0.75, 0);
+  ctx.lineTo(-11 + shift * 0.75, 6);
   ctx.stroke();
   ctx.restore();
 }
@@ -1947,9 +2111,23 @@ export function drawCartoonSnake(
     ctx.globalAlpha = 0.54;
   }
 
-  // Pass 1: Clean unified ground shadow (or Frenzy aura)
+  // Pass 1: Clean unified ground shadow (plus Frenzy / Combo Aura)
+  const hasComboAura = Boolean(snake.alive && !isFrenzy && snake.comboCount >= 2);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  if (isFrenzy || hasComboAura) {
+    const auraAlpha = isFrenzy
+      ? 0.34 + Math.sin(animTick * 0.22) * 0.08
+      : Math.min(0.32, 0.14 + snake.comboCount * 0.04);
+    ctx.strokeStyle = isFrenzy
+      ? `rgba(245, 158, 11, ${auraAlpha})`
+      : `rgba(${colors.rippleRgb}, ${auraAlpha})`;
+    ctx.lineWidth = isFrenzy ? cell * 0.98 : cell * 0.92;
+    for (const chain of chains) {
+      traceSmoothChain(chain, 0, 0);
+      ctx.stroke();
+    }
+  }
   ctx.strokeStyle = isFrenzy ? 'rgba(245, 158, 11, 0.36)' : palette.shadowColor;
   ctx.lineWidth = isFrenzy ? cell * 0.94 : bodyWidth * 1.02;
   const shX = isFrenzy ? 0 : cell * 0.03;

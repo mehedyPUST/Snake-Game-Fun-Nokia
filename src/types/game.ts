@@ -18,7 +18,7 @@ export type MatchTarget = 1 | 3 | 5;
 export type DisplayTheme = 'NOKIA_CLASSIC' | 'NOKIA_SAPPHIRE' | 'OBSIDIAN' | 'CYBER_GRID';
 export type MegaArenaSize = 'LARGE' | 'MASSIVE' | 'COLOSSAL';
 export type MegaDuration = 90 | 120 | 180;
-export type ControlScheme = 'SWIPE' | 'DPAD';
+export type ControlScheme = 'SWIPE' | 'JOYSTICK' | 'DPAD';
 
 export type ConcreteFruitType =
   | 'APPLE'
