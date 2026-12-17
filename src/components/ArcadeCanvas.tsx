@@ -21,7 +21,7 @@ interface ArcadeCanvasProps {
   gameState: GameState;
   frameTrigger: number;
   localPlayerId?: string;
-  onSwipeTurn: (player: 1 | 2, dir: Direction) => void;
+  onSwipeTurn: (player: 1 | 2, dir: Direction) => boolean | void;
   onContainerResize: (width: number, height: number) => void;
 }
 
@@ -309,9 +309,9 @@ export const PALETTES: Record<DisplayTheme, DisplayPalette> = {
   },
 };
 
-const SWIPE_FIRST_PX = 6;
-const SWIPE_TURN_PX = 8;
-const JOYSTICK_MAX_RADIUS = 32;
+const SWIPE_FIRST_PX = 9;
+const SWIPE_TURN_PX = 10;
+const JOYSTICK_MAX_RADIUS = 30;
 
 export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
   worldRef,
@@ -840,10 +840,10 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         }
       }
 
-      // 11. Active Flow Swipe neon ribbon, 4-quadrant compass HUD & turn burst ripples
+      // 11. Sleek Minimalist Flow Swipe Ribbon & Turn Indicator
       const nowMs = performance.now();
       for (const joy of joysticksRef.current.values()) {
-        joy.trail = joy.trail.filter((pt) => nowMs - pt.ts <= 230);
+        joy.trail = joy.trail.filter((pt) => nowMs - pt.ts <= 165);
         drawVirtualJoystick(ctx, joy, palette, nowMs);
       }
 
@@ -905,7 +905,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       dir,
       player,
       life: 0,
-      maxLife: 14,
+      maxLife: 11,
     });
   };
 
@@ -936,9 +936,9 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
     joy.currentY = localY;
     const now = performance.now();
     const lastPt = joy.trail[joy.trail.length - 1];
-    if (!lastPt || Math.hypot(localX - lastPt.x, localY - lastPt.y) >= 3) {
+    if (!lastPt || Math.hypot(localX - lastPt.x, localY - lastPt.y) >= 4) {
       joy.trail.push({ x: localX, y: localY, ts: now });
-      if (joy.trail.length > 22) joy.trail.shift();
+      if (joy.trail.length > 14) joy.trail.shift();
     }
 
     const dx = localX - joy.pivotX;
@@ -955,19 +955,25 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       }
 
       if (dir !== joy.lastDir) {
-        onSwipeTurn(joy.player, dir);
-        triggerSwipeRipple(localX, localY, joy.player, dir);
-        try {
-          navigator.vibrate?.(8);
-        } catch {
-          // Ignore on unsupported devices
+        const accepted = onSwipeTurn(joy.player, dir) !== false;
+        if (accepted) {
+          triggerSwipeRipple(localX, localY, joy.player, dir);
+          try {
+            navigator.vibrate?.(6);
+          } catch {
+            // Ignore on unsupported devices
+          }
+          joy.lastDir = dir;
+          joy.hasTurned = true;
+          joy.pivotX = localX;
+          joy.pivotY = localY;
+        } else if (dist > 11) {
+          const keep = 3;
+          const ratio = (dist - keep) / dist;
+          joy.pivotX += dx * ratio;
+          joy.pivotY += dy * ratio;
         }
-        joy.lastDir = dir;
-        joy.hasTurned = true;
-        joy.pivotX = localX;
-        joy.pivotY = localY;
-      } else if (dist > 11) {
-        // Slide turn pivot closely behind finger so perpendicular corner turns trigger immediately
+      } else if (dist > 12) {
         const keep = 4;
         const ratio = (dist - keep) / dist;
         joy.pivotX += dx * ratio;
@@ -1006,11 +1012,12 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
         const localY = e.clientY - rect.top;
         const dx = localX - joy.pivotX;
         const dy = localY - joy.pivotY;
-        if (Math.hypot(dx, dy) >= 5) {
+        if (Math.hypot(dx, dy) >= 7) {
           const dir: Direction =
             Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP';
-          onSwipeTurn(joy.player, dir);
-          triggerSwipeRipple(localX, localY, joy.player, dir);
+          if (onSwipeTurn(joy.player, dir) !== false) {
+            triggerSwipeRipple(localX, localY, joy.player, dir);
+          }
         }
       }
     }
@@ -1025,7 +1032,7 @@ export const ArcadeCanvas: React.FC<ArcadeCanvasProps> = ({
       onPointerUp={handlePointerEnd}
       onPointerCancel={handlePointerEnd}
       onContextMenu={(e) => e.preventDefault()}
-      className="relative w-full h-full overflow-hidden touch-none select-none cursor-grab active:cursor-grabbing"
+      className="relative w-full h-full overflow-hidden touch-none select-none cursor-default"
     >
       <canvas ref={canvasRef} className="w-full h-full block" />
     </div>
@@ -1304,71 +1311,58 @@ function drawMegaTopThree(
 function drawVirtualJoystick(
   ctx: CanvasRenderingContext2D,
   joy: ActiveJoystick,
-  palette: DisplayPalette,
+  _palette: DisplayPalette,
   nowMs: number
 ) {
-  const rgb = joy.player === 1 ? palette.p1.rippleRgb : palette.p2.rippleRgb;
-  const accentHex = joy.player === 1 ? '#FBBF24' : '#38BDF8';
+  const accentHex = joy.player === 1 ? '#FCD34D' : '#7DD3FC';
+  const accentRgb = joy.player === 1 ? '252, 211, 77' : '125, 211, 252';
 
   ctx.save();
 
-  // 1. Tapered Neon Flow Swipe Ribbon
+  // 1. Sleek Continuous Quadratic-Bezier Swipe Arc (single clean path, zero jagged segments)
   if (joy.trail.length >= 2) {
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (let i = 1; i < joy.trail.length; i++) {
-      const p0 = joy.trail[i - 1];
-      const p1 = joy.trail[i];
-      const age = Math.max(0, Math.min(1, 1 - (nowMs - p1.ts) / 230));
-      const frac = i / joy.trail.length;
-      ctx.strokeStyle = `rgba(${rgb}, ${age * frac * 0.65})`;
-      ctx.lineWidth = 2 + frac * 7;
+    const pts = joy.trail;
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const span = Math.hypot(last.x - first.x, last.y - first.y);
+    const newestAge = Math.max(0, Math.min(1, 1 - (nowMs - last.ts) / 165));
+
+    if (span > 2 && newestAge > 0.02) {
+      const grad = ctx.createLinearGradient(first.x, first.y, last.x, last.y);
+      grad.addColorStop(0, `rgba(${accentRgb}, 0)`);
+      grad.addColorStop(0.55, `rgba(${accentRgb}, ${0.22 * newestAge})`);
+      grad.addColorStop(1, `rgba(255, 255, 255, ${0.48 * newestAge})`);
+
       ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
+      ctx.moveTo(first.x, first.y);
+      if (pts.length === 2) {
+        ctx.lineTo(last.x, last.y);
+      } else {
+        for (let i = 1; i < pts.length - 1; i++) {
+          const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+          const my = (pts[i].y + pts[i + 1].y) * 0.5;
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+        }
+        ctx.lineTo(last.x, last.y);
+      }
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.6;
       ctx.stroke();
     }
   }
 
-  // 2. 4-Quadrant Compass Dial around sliding anchor
-  ctx.fillStyle = `rgba(${rgb}, 0.08)`;
-  ctx.strokeStyle = `rgba(${rgb}, 0.34)`;
-  ctx.lineWidth = 1.8;
+  // 2. Minimalist Precision Fingertip Reticle (subtle hairline ring + crisp dot)
+  ctx.strokeStyle = `rgba(${accentRgb}, 0.5)`;
+  ctx.lineWidth = 1.25;
   ctx.beginPath();
-  ctx.arc(joy.anchorX, joy.anchorY, JOYSTICK_MAX_RADIUS, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.arc(joy.currentX, joy.currentY, 12, 0, Math.PI * 2);
   ctx.stroke();
-
-  const sectors: { dir: Direction; start: number; end: number }[] = [
-    { dir: 'RIGHT', start: -Math.PI / 4, end: Math.PI / 4 },
-    { dir: 'DOWN', start: Math.PI / 4, end: (3 * Math.PI) / 4 },
-    { dir: 'LEFT', start: (3 * Math.PI) / 4, end: (5 * Math.PI) / 4 },
-    { dir: 'UP', start: (-3 * Math.PI) / 4, end: -Math.PI / 4 },
-  ];
-
-  for (const s of sectors) {
-    const active = joy.lastDir === s.dir;
-    ctx.strokeStyle = active ? accentHex : `rgba(${rgb}, 0.28)`;
-    ctx.lineWidth = active ? 3.5 : 1.5;
-    ctx.beginPath();
-    ctx.arc(joy.anchorX, joy.anchorY, JOYSTICK_MAX_RADIUS - 3, s.start + 0.14, s.end - 0.14);
-    ctx.stroke();
-  }
-
-  // 3. Glowing Touch Thumb Puck
-  ctx.fillStyle = `rgba(${rgb}, 0.26)`;
-  ctx.beginPath();
-  ctx.arc(joy.currentX, joy.currentY, 15, 0, Math.PI * 2);
-  ctx.fill();
 
   ctx.fillStyle = accentHex;
   ctx.beginPath();
-  ctx.arc(joy.currentX, joy.currentY, 7.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#FFFFFF';
-  ctx.beginPath();
-  ctx.arc(joy.currentX, joy.currentY, 3, 0, Math.PI * 2);
+  ctx.arc(joy.currentX, joy.currentY, 2.8, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.restore();
@@ -1377,11 +1371,12 @@ function drawVirtualJoystick(
 function drawSwipeRipple(
   ctx: CanvasRenderingContext2D,
   r: SwipeRipple,
-  palette: DisplayPalette
+  _palette: DisplayPalette
 ) {
   const progress = r.life / r.maxLife;
-  const alpha = (1 - progress) * 0.85;
-  const rgb = r.player === 1 ? palette.p1.rippleRgb : palette.p2.rippleRgb;
+  const eased = 1 - Math.pow(1 - progress, 3);
+  const alpha = (1 - progress) * 0.72;
+  const accentRgb = r.player === 1 ? '252, 211, 77' : '125, 211, 252';
   const angle =
     r.dir === 'RIGHT'
       ? 0
@@ -1394,32 +1389,25 @@ function drawSwipeRipple(
   ctx.save();
   ctx.translate(r.x, r.y);
 
-  // Expanding shockwave ring
-  ctx.strokeStyle = `rgba(${rgb}, ${alpha * 0.55})`;
-  ctx.lineWidth = Math.max(1.2, 2.8 * (1 - progress));
+  // Subtle single hairline halo
+  ctx.strokeStyle = `rgba(${accentRgb}, ${alpha * 0.42})`;
+  ctx.lineWidth = 1.25;
   ctx.beginPath();
-  ctx.arc(0, 0, 8 + progress * 24, 0, Math.PI * 2);
+  ctx.arc(0, 0, 10 + eased * 14, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Double directional chevron burst
+  // Single razor-clean directional chevron
   ctx.rotate(angle);
-  ctx.strokeStyle = `rgba(${rgb}, ${alpha})`;
-  ctx.lineWidth = 2.8;
+  ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+  ctx.lineWidth = 2.2;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const shift = progress * 22;
+  const shift = eased * 13;
   ctx.beginPath();
-  ctx.moveTo(-5 + shift, -9);
-  ctx.lineTo(6 + shift, 0);
-  ctx.lineTo(-5 + shift, 9);
-  ctx.stroke();
-
-  ctx.globalAlpha = alpha * 0.5;
-  ctx.beginPath();
-  ctx.moveTo(-11 + shift * 0.75, -6);
-  ctx.lineTo(-2 + shift * 0.75, 0);
-  ctx.lineTo(-11 + shift * 0.75, 6);
+  ctx.moveTo(-4 + shift, -6);
+  ctx.lineTo(3 + shift, 0);
+  ctx.lineTo(-4 + shift, 6);
   ctx.stroke();
   ctx.restore();
 }

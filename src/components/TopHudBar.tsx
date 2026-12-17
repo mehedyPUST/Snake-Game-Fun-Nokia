@@ -379,7 +379,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           <button
             type="button"
             onClick={onToggleControlScheme}
-            className={`inline-flex items-center justify-center gap-1 min-h-[34px] px-2 sm:px-2.5 py-1.5 text-xs font-medium border rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase} ${focusRing}`}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-[34px] px-2.5 py-1.5 text-xs font-semibold border rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${btnBase} ${focusRing}`}
             title={
               controlScheme === 'SWIPE'
                 ? 'Flow Swipe Active — Switch to Arc Stick'
@@ -395,15 +395,15 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
                   ? 'text-sky-400'
                   : controlScheme === 'DPAD'
                   ? 'text-amber-400'
-                  : ''
+                  : 'text-emerald-400'
               }`}
             />
-            <span className="hidden lg:inline">
+            <span className="hidden sm:inline">
               {controlScheme === 'JOYSTICK'
-                ? 'Stick'
+                ? 'Arc Stick'
                 : controlScheme === 'DPAD'
-                ? 'Pad'
-                : 'Swipe'}
+                ? 'Cyber Pad'
+                : 'Flow Swipe'}
             </span>
           </button>
         )}

@@ -584,28 +584,32 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [gameState, countdownValue, settings.mode, roomState]);
 
-  const handlePlayerTurn = useCallback((playerId: 1 | 2, dir: Direction) => {
-    if (gameStateRef.current !== 'PLAYING') return;
+  const handlePlayerTurn = useCallback((playerId: 1 | 2, dir: Direction): boolean => {
+    if (gameStateRef.current !== 'PLAYING') return false;
 
     if (settingsRef.current.mode === 'MEGA') {
       const pid = roomStateRef.current
         ? localPlayerIdRef.current || 'local-player'
         : 'local-player';
       const localSnake = worldRef.current.snakes.find((s) => s.playerId === pid);
-      if (localSnake && queueSnakeTurn(localSnake, dir)) {
+      const queued = Boolean(localSnake && queueSnakeTurn(localSnake, dir));
+      if (queued) {
         soundFX.playTurn();
       }
       if (roomStateRef.current) {
         multiplayerClient.sendTurn(dir);
+        return true;
       }
-      return;
+      return queued;
     }
 
     const snake = worldRef.current.snakes.find((s) => s.id === playerId);
-    if (!snake) return;
+    if (!snake) return false;
     if (queueSnakeTurn(snake, dir)) {
       soundFX.playTurn();
+      return true;
     }
+    return false;
   }, []);
 
   // Main RAF loop: local 1P/2P/Instant-Mega simulation + Online MEGA interpolation + Bluetooth gamepad polling

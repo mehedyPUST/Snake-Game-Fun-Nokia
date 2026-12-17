@@ -334,7 +334,7 @@ interface OverlaysProps {
   onChangePlayerName: (name: string) => void;
   onChangePlayerCustomization: (patch: Partial<SnakeCustomization>) => void;
   onChangeControlScheme: (scheme: ControlScheme) => void;
-  onDpadTurn: (player: 1 | 2, dir: Direction) => void;
+  onDpadTurn: (player: 1 | 2, dir: Direction) => boolean | void;
   onPairBluetooth: () => void;
   onDisconnectBluetooth: () => void;
   onRefreshRooms: () => void;
@@ -360,27 +360,51 @@ interface OverlaysProps {
 const ArcadeStickCluster: React.FC<{
   label?: string;
   player?: 1 | 2;
-  onDirection: (dir: Direction) => void;
+  onDirection: (dir: Direction) => boolean | void;
 }> = ({ label, player = 1, onDirection }) => {
   const baseRef = useRef<HTMLDivElement | null>(null);
+  const puckRef = useRef<HTMLDivElement | null>(null);
   const activePointerRef = useRef<number | null>(null);
   const lastDirRef = useRef<Direction | null>(null);
   const [activeDir, setActiveDir] = useState<Direction | null>(null);
-  const [knob, setKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const maxRadius = 38;
-  const deadzone = 11;
+  const [isDragging, setIsDragging] = useState(false);
+  const maxRadius = 40;
+  const deadzone = 8;
 
   const isP2 = player === 2;
   const labelColor = isP2 ? 'text-sky-300' : 'text-amber-300';
-  const activeSectorColor = isP2 ? 'text-sky-300 drop-shadow-[0_0_8px_rgba(56,189,248,0.85)]' : 'text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.85)]';
+  const activeSectorColor = isP2
+    ? 'text-sky-200 drop-shadow-[0_0_10px_rgba(56,189,248,0.95)] scale-110'
+    : 'text-amber-200 drop-shadow-[0_0_10px_rgba(251,191,36,0.95)] scale-110';
   const puckStyle = isP2
-    ? 'bg-gradient-to-br from-sky-300 to-sky-500 border-sky-200/80 shadow-[0_0_18px_rgba(56,189,248,0.55)]'
-    : 'bg-gradient-to-br from-amber-300 to-amber-500 border-amber-200/80 shadow-[0_0_18px_rgba(251,191,36,0.55)]';
+    ? 'bg-gradient-to-br from-sky-200 via-sky-400 to-blue-600 border-white/60 shadow-[0_6px_20px_rgba(56,189,248,0.55),inset_0_2px_4px_rgba(255,255,255,0.65)]'
+    : 'bg-gradient-to-br from-amber-200 via-amber-400 to-orange-500 border-white/60 shadow-[0_6px_20px_rgba(251,191,36,0.55),inset_0_2px_4px_rgba(255,255,255,0.65)]';
   const ringBorder = activeDir
     ? isP2
-      ? 'border-sky-400/65 shadow-[0_0_24px_rgba(56,189,248,0.22)]'
-      : 'border-amber-400/65 shadow-[0_0_24px_rgba(251,191,36,0.22)]'
-    : 'border-white/[0.15]';
+      ? 'border-sky-400/75 shadow-[0_18px_48px_rgba(0,0,0,0.65),0_0_28px_rgba(56,189,248,0.28),inset_0_1px_1px_rgba(255,255,255,0.18)]'
+      : 'border-amber-400/75 shadow-[0_18px_48px_rgba(0,0,0,0.65),0_0_28px_rgba(251,191,36,0.28),inset_0_1px_1px_rgba(255,255,255,0.18)]'
+    : 'border-white/[0.16] shadow-[0_18px_48px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.14)]';
+
+  const sectorGlowGrad = activeDir
+    ? `conic-gradient(from -45deg at 50% 50%, ${
+        isP2 ? 'rgba(56, 189, 248, 0.28)' : 'rgba(251, 191, 36, 0.28)'
+      } 0deg 90deg, transparent 90deg 360deg)`
+    : undefined;
+
+  const sectorRotation =
+    activeDir === 'RIGHT'
+      ? 'rotate(90deg)'
+      : activeDir === 'DOWN'
+      ? 'rotate(180deg)'
+      : activeDir === 'LEFT'
+      ? 'rotate(270deg)'
+      : 'rotate(0deg)';
+
+  const updatePuckTransform = (x: number, y: number) => {
+    if (puckRef.current) {
+      puckRef.current.style.transform = `translate3d(calc(-50% + ${x}px), calc(-50% + ${y}px), 0)`;
+    }
+  };
 
   const processPoint = (clientX: number, clientY: number) => {
     const el = baseRef.current;
@@ -394,20 +418,21 @@ const ArcadeStickCluster: React.FC<{
 
     const clamped = Math.min(dist, maxRadius);
     const ratio = dist > 0 ? clamped / dist : 0;
-    setKnob({ x: dx * ratio, y: dy * ratio });
+    updatePuckTransform(dx * ratio, dy * ratio);
 
     if (dist < deadzone) return;
     const dir: Direction =
       Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : dy > 0 ? 'DOWN' : 'UP';
     if (dir !== lastDirRef.current) {
-      lastDirRef.current = dir;
-      setActiveDir(dir);
-      try {
-        navigator.vibrate?.(8);
-      } catch {
-        // Ignore on unsupported devices
+      if (onDirection(dir) !== false) {
+        lastDirRef.current = dir;
+        setActiveDir(dir);
+        try {
+          navigator.vibrate?.(7);
+        } catch {
+          // Ignore on unsupported devices
+        }
       }
-      onDirection(dir);
     }
   };
 
@@ -416,6 +441,7 @@ const ArcadeStickCluster: React.FC<{
     e.currentTarget.setPointerCapture(e.pointerId);
     activePointerRef.current = e.pointerId;
     lastDirRef.current = null;
+    setIsDragging(true);
     processPoint(e.clientX, e.clientY);
   };
 
@@ -433,14 +459,17 @@ const ArcadeStickCluster: React.FC<{
     e.stopPropagation();
     activePointerRef.current = null;
     lastDirRef.current = null;
+    setIsDragging(false);
     setActiveDir(null);
-    setKnob({ x: 0, y: 0 });
+    updatePuckTransform(0, 0);
   };
 
   return (
-    <div className="flex flex-col items-center gap-1 pointer-events-auto touch-none select-none">
+    <div className="flex flex-col items-center gap-1.5 pointer-events-auto touch-none select-none">
       {label && (
-        <span className={`text-[11px] font-mono font-bold tracking-wider ${labelColor}`}>
+        <span
+          className={`px-2 py-0.5 rounded-full bg-black/55 border border-white/10 text-[10px] font-mono font-bold tracking-wider backdrop-blur-sm ${labelColor}`}
+        >
           {label}
         </span>
       )}
@@ -451,56 +480,70 @@ const ArcadeStickCluster: React.FC<{
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onContextMenu={(e) => e.preventDefault()}
-        className={`relative w-[136px] h-[136px] sm:w-[148px] sm:h-[148px] rounded-full bg-[#0A0F1A]/75 backdrop-blur-md border-2 transition-colors touch-none select-none cursor-grab active:cursor-grabbing ${ringBorder}`}
+        className={`relative w-[144px] h-[144px] sm:w-[156px] sm:h-[156px] rounded-full bg-[#070B14]/72 backdrop-blur-xl border-2 transition-colors overflow-hidden touch-none select-none cursor-grab active:cursor-grabbing ${ringBorder}`}
       >
-        {/* Subtle 4-quadrant diagonal sector guides */}
+        {/* Active directional quadrant fan glow */}
+        {activeDir && sectorGlowGrad && (
+          <div
+            style={{ background: sectorGlowGrad, transform: sectorRotation }}
+            className="absolute inset-0 rounded-full pointer-events-none transition-transform duration-75"
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Inner concentric rings & crisp diagonal sector dividers */}
         <div
-          className="absolute inset-4 rounded-full border border-white/[0.06] pointer-events-none"
+          className="absolute inset-3 rounded-full border border-white/[0.08] pointer-events-none"
+          aria-hidden="true"
+        />
+        <div
+          className="absolute inset-8 rounded-full border border-white/[0.05] pointer-events-none"
           aria-hidden="true"
         />
         <div
           className="absolute inset-0 flex items-center justify-center pointer-events-none"
           aria-hidden="true"
         >
-          <div className="w-[74%] h-px bg-white/[0.06] rotate-45" />
+          <div className="w-[78%] h-px bg-gradient-to-r from-transparent via-white/[0.1] to-transparent rotate-45" />
         </div>
         <div
           className="absolute inset-0 flex items-center justify-center pointer-events-none"
           aria-hidden="true"
         >
-          <div className="w-[74%] h-px bg-white/[0.06] -rotate-45" />
+          <div className="w-[78%] h-px bg-gradient-to-r from-transparent via-white/[0.1] to-transparent -rotate-45" />
         </div>
 
         {/* Illuminated Cardinal Indicators */}
         <ArrowUp
-          className={`w-4 h-4 absolute top-2.5 left-1/2 -translate-x-1/2 pointer-events-none transition-colors ${
-            activeDir === 'UP' ? activeSectorColor : 'text-white/30'
+          className={`w-4 h-4 absolute top-2.5 left-1/2 -translate-x-1/2 pointer-events-none transition-all duration-75 ${
+            activeDir === 'UP' ? activeSectorColor : 'text-white/35'
           }`}
         />
         <ArrowDown
-          className={`w-4 h-4 absolute bottom-2.5 left-1/2 -translate-x-1/2 pointer-events-none transition-colors ${
-            activeDir === 'DOWN' ? activeSectorColor : 'text-white/30'
+          className={`w-4 h-4 absolute bottom-2.5 left-1/2 -translate-x-1/2 pointer-events-none transition-all duration-75 ${
+            activeDir === 'DOWN' ? activeSectorColor : 'text-white/35'
           }`}
         />
         <ArrowLeft
-          className={`w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
-            activeDir === 'LEFT' ? activeSectorColor : 'text-white/30'
+          className={`w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-75 ${
+            activeDir === 'LEFT' ? activeSectorColor : 'text-white/35'
           }`}
         />
         <ArrowRight
-          className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
-            activeDir === 'RIGHT' ? activeSectorColor : 'text-white/30'
+          className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none transition-all duration-75 ${
+            activeDir === 'RIGHT' ? activeSectorColor : 'text-white/35'
           }`}
         />
 
-        {/* Spring-Magnetic Thumb Puck */}
+        {/* Zero-Lag 120Hz Magnetic Thumb Puck */}
         <div
-          style={{
-            transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`,
-          }}
-          className={`absolute top-1/2 left-1/2 w-12 h-12 rounded-full border flex items-center justify-center pointer-events-none transition-transform duration-75 ${puckStyle}`}
+          ref={puckRef}
+          style={{ transform: 'translate3d(-50%, -50%, 0)' }}
+          className={`absolute top-1/2 left-1/2 w-[52px] h-[52px] rounded-full border flex items-center justify-center pointer-events-none ${
+            isDragging ? '' : 'transition-transform duration-150 ease-out'
+          } ${puckStyle}`}
         >
-          <span className="w-3.5 h-3.5 rounded-full bg-white/90 shadow-sm" />
+          <span className="w-4 h-4 rounded-full bg-white/90 shadow-inner" />
         </div>
       </div>
     </div>
@@ -511,7 +554,7 @@ const DPadCluster: React.FC<{
   label?: string;
   player?: 1 | 2;
   accentClass?: string;
-  onDirection: (dir: Direction) => void;
+  onDirection: (dir: Direction) => boolean | void;
 }> = ({ label, player = 1, accentClass = 'text-amber-300', onDirection }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
   const activePointerRef = useRef<number | null>(null);
@@ -527,7 +570,7 @@ const DPadCluster: React.FC<{
     const cy = rect.top + rect.height / 2;
     const dx = clientX - cx;
     const dy = clientY - cy;
-    if (Math.hypot(dx, dy) < 10) return null;
+    if (Math.hypot(dx, dy) < 8) return null;
     if (Math.abs(dx) >= Math.abs(dy)) {
       return dx > 0 ? 'RIGHT' : 'LEFT';
     }
@@ -536,22 +579,23 @@ const DPadCluster: React.FC<{
 
   const emitDir = (dir: Direction) => {
     if (dir === lastDirRef.current) return;
-    lastDirRef.current = dir;
-    setActiveDir(dir);
-    try {
-      navigator.vibrate?.(8);
-    } catch {
-      // Ignore on unsupported devices
+    if (onDirection(dir) !== false) {
+      lastDirRef.current = dir;
+      setActiveDir(dir);
+      try {
+        navigator.vibrate?.(7);
+      } catch {
+        // Ignore on unsupported devices
+      }
     }
-    onDirection(dir);
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>, forcedDir?: Direction) => {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     activePointerRef.current = e.pointerId;
     lastDirRef.current = null;
-    const dir = resolveDirection(e.clientX, e.clientY);
+    const dir = forcedDir ?? resolveDirection(e.clientX, e.clientY);
     if (dir) emitDir(dir);
   };
 
@@ -574,41 +618,52 @@ const DPadCluster: React.FC<{
   };
 
   const activeCls = isP2
-    ? 'bg-sky-400/35 border-sky-300 text-sky-100 scale-95 shadow-[0_0_16px_rgba(56,189,248,0.45)]'
-    : 'bg-amber-400/35 border-amber-300 text-amber-100 scale-95 shadow-[0_0_16px_rgba(251,191,36,0.45)]';
+    ? 'bg-gradient-to-b from-sky-400/45 to-sky-500/25 border-sky-300 text-white scale-90 shadow-[0_0_20px_rgba(56,189,248,0.55)]'
+    : 'bg-gradient-to-b from-amber-400/45 to-amber-500/25 border-amber-300 text-white scale-90 shadow-[0_0_20px_rgba(251,191,36,0.55)]';
 
   const btnCls = (dir: Direction) =>
-    `w-[44px] h-[44px] sm:w-[48px] sm:h-[48px] rounded-full border flex items-center justify-center backdrop-blur-sm touch-none select-none transition-all cursor-pointer ${
+    `w-[46px] h-[46px] sm:w-[50px] sm:h-[50px] rounded-2xl border flex items-center justify-center backdrop-blur-md touch-none select-none transition-all duration-75 cursor-pointer ${
       activeDir === dir
         ? activeCls
-        : 'bg-[#121826]/88 hover:bg-[#1B2336] border-white/[0.14] text-slate-100 shadow-md'
+        : 'bg-gradient-to-b from-white/[0.11] to-white/[0.03] hover:from-white/[0.16] border-white/[0.14] border-t-white/25 text-slate-100 shadow-[0_4px_12px_rgba(0,0,0,0.35)]'
     }`;
 
   return (
-    <div className="flex flex-col items-center gap-1 pointer-events-auto touch-none select-none">
+    <div className="flex flex-col items-center gap-1.5 pointer-events-auto touch-none select-none">
       {label && (
-        <span className={`text-[11px] font-mono font-bold tracking-wider ${accentClass}`}>
+        <span
+          className={`px-2 py-0.5 rounded-full bg-black/55 border border-white/10 text-[10px] font-mono font-bold tracking-wider backdrop-blur-sm ${accentClass}`}
+        >
           {label}
         </span>
       )}
       <div
         ref={padRef}
-        onPointerDown={handlePointerDown}
+        onPointerDown={(e) => handlePointerDown(e)}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUpOrCancel}
         onPointerCancel={handlePointerUpOrCancel}
         onContextMenu={(e) => e.preventDefault()}
-        className={`relative flex flex-col items-center justify-center gap-1 touch-none select-none p-2.5 rounded-full bg-[#090E18]/76 backdrop-blur-md border-2 shadow-[0_10px_32px_rgba(0,0,0,0.5)] transition-colors ${
+        className={`relative flex flex-col items-center justify-center gap-1.5 touch-none select-none p-2.5 rounded-full bg-[#070B14]/75 backdrop-blur-xl border-2 transition-colors ${
           activeDir
             ? isP2
-              ? 'border-sky-400/60'
-              : 'border-amber-400/60'
-            : 'border-white/[0.14]'
+              ? 'border-sky-400/70 shadow-[0_18px_48px_rgba(0,0,0,0.65),0_0_24px_rgba(56,189,248,0.22)]'
+              : 'border-amber-400/70 shadow-[0_18px_48px_rgba(0,0,0,0.65),0_0_24px_rgba(251,191,36,0.22)]'
+            : 'border-white/[0.15] shadow-[0_18px_48px_rgba(0,0,0,0.6),inset_0_1px_1px_rgba(255,255,255,0.14)]'
         }`}
       >
         <button
           type="button"
           aria-label="Turn Up"
+          onPointerDown={(e) => {
+            if (padRef.current) {
+              e.stopPropagation();
+              padRef.current.setPointerCapture(e.pointerId);
+              activePointerRef.current = e.pointerId;
+              lastDirRef.current = null;
+              emitDir('UP');
+            }
+          }}
           onClick={(e) => {
             if (e.detail === 0) emitDir('UP');
           }}
@@ -616,10 +671,19 @@ const DPadCluster: React.FC<{
         >
           <ArrowUp className="w-5 h-5" />
         </button>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             aria-label="Turn Left"
+            onPointerDown={(e) => {
+              if (padRef.current) {
+                e.stopPropagation();
+                padRef.current.setPointerCapture(e.pointerId);
+                activePointerRef.current = e.pointerId;
+                lastDirRef.current = null;
+                emitDir('LEFT');
+              }
+            }}
             onClick={(e) => {
               if (e.detail === 0) emitDir('LEFT');
             }}
@@ -627,13 +691,13 @@ const DPadCluster: React.FC<{
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="w-[36px] h-[36px] sm:w-[40px] sm:h-[40px] rounded-full bg-black/40 border border-white/[0.08] flex items-center justify-center">
+          <div className="w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-full bg-black/50 border border-white/[0.1] shadow-inner flex items-center justify-center">
             <span
-              className={`w-2.5 h-2.5 rounded-full transition-colors ${
+              className={`w-3 h-3 rounded-full transition-all duration-75 ${
                 activeDir
                   ? isP2
-                    ? 'bg-sky-300 shadow-[0_0_8px_#38BDF8]'
-                    : 'bg-amber-300 shadow-[0_0_8px_#FBBF24]'
+                    ? 'bg-sky-300 scale-110 shadow-[0_0_12px_#38BDF8]'
+                    : 'bg-amber-300 scale-110 shadow-[0_0_12px_#FBBF24]'
                   : 'bg-white/25'
               }`}
             />
@@ -641,6 +705,15 @@ const DPadCluster: React.FC<{
           <button
             type="button"
             aria-label="Turn Right"
+            onPointerDown={(e) => {
+              if (padRef.current) {
+                e.stopPropagation();
+                padRef.current.setPointerCapture(e.pointerId);
+                activePointerRef.current = e.pointerId;
+                lastDirRef.current = null;
+                emitDir('RIGHT');
+              }
+            }}
             onClick={(e) => {
               if (e.detail === 0) emitDir('RIGHT');
             }}
@@ -652,6 +725,15 @@ const DPadCluster: React.FC<{
         <button
           type="button"
           aria-label="Turn Down"
+          onPointerDown={(e) => {
+            if (padRef.current) {
+              e.stopPropagation();
+              padRef.current.setPointerCapture(e.pointerId);
+              activePointerRef.current = e.pointerId;
+              lastDirRef.current = null;
+              emitDir('DOWN');
+            }
+          }}
           onClick={(e) => {
             if (e.detail === 0) emitDir('DOWN');
           }}
